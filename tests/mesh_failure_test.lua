@@ -38,6 +38,7 @@ local libs = {
   },
 }
 local V = { require = function(k) return libs[k] or {} end }
+libs.Diag = assert(loadfile(ROOT .. "/lib/Diag.lua"))({ mod = {} })
 local runtime = assert(loadfile(ROOT .. "/lib/MeshRuntime.lua"))(V)
 libs.MeshRuntime = runtime
 local cm = assert(loadfile(ROOT .. "/lib/ChunkMesher.lua"))(V)

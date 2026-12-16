@@ -46,7 +46,11 @@ end
 
 Source.scene = {
   prefetch = function(s) return Scene.prefetch(s) end,
-  render = function(s, w, h, vw, vh) return Scene.render(s, w, h, vw, vh) end,
+  render = function(s, w, h, vw, vh)
+    local out = Scene.render(s, w, h, vw, vh)
+    Source.scene.lastNil = Scene.lastNil
+    return out
+  end,
 }
 
 function Source.pixelRatio()

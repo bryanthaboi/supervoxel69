@@ -50,6 +50,8 @@ function Diag.environment()
   local manifest = V.read and V.read("manifest.json")
   env.mod_version = manifest and manifest:match('"version"%s*:%s*"([^"]+)"') or "?"
   env.generation = V.generation
+  local okG, GameVersion = pcall(require, "src.core.GameVersion")
+  env.game = okG and type(GameVersion) == "table" and call(GameVersion.get) or "?"
   local okP, Platform = pcall(require, "src.core.Platform")
   env.platform = okP and type(Platform) == "table" and call(Platform.detect) or "?"
   local name, version, vendor, device = call(g.getRendererInfo)

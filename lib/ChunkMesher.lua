@@ -338,6 +338,11 @@ local function failJob(job, err)
   job.stage, job.workerGen, job.built, job.source, job.cancelled = nil, nil, nil, nil, nil
   job.failures = (job.failures or 0) + 1
   local terminal = job.failures > ChunkMesher.RETRIES
+  local Diag = V.require("Diag")
+  if Diag.count then
+    Diag.count("mesh_failures")
+    Diag.note("last_mesh_error", tostring(job.id) .. ": " .. tostring(err))
+  end
   if not job.warm then
     local e = entry(job.id)
     e.built, e.stale, e.state = false, true, "failed"
@@ -346,6 +351,7 @@ local function failJob(job, err)
   if terminal then
     dropJob(job)
     print("[warn] voxel mesh failed for " .. tostring(job.id) .. ": " .. tostring(err))
+    V.require("Diag").report("mesh", "mesh failed for " .. tostring(job.id) .. ": " .. tostring(err))
   else
     job.state = "queued"
     job.retryAt = clock() + ChunkMesher.RETRY_DELAY * 2 ^ (job.failures - 1)
@@ -691,7 +697,10 @@ function ChunkMesher.pump(covered)
     local results, lost = WorkerPool.poll()
     for _, res in ipairs(results) do
       local ok, err = pcall(handleResult, res)
-      if not ok then print("[warn] voxel mesh apply failed: " .. tostring(err)) end
+      if not ok then
+        print("[warn] voxel mesh apply failed: " .. tostring(err))
+        V.require("Diag").report("mesh", "mesh apply failed: " .. tostring(err))
+      end
     end
     for _, gen in ipairs(lost or {}) do
       for _, job in pairs(jobs) do

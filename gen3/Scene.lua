@@ -1007,15 +1007,38 @@ end
 
 local camHeight, camShift = nil, 0
 
+local function entryStates(b)
+  local counts = {}
+  for _, e in ipairs(b.entries) do
+    local rec = ChunkMesher.record(e.job)
+    local key = rec and (rec.built and "built" or rec.body and "body" or tostring(rec.state)) or "none"
+    counts[key] = (counts[key] or 0) + 1
+  end
+  local parts = {}
+  for k, n in pairs(counts) do parts[#parts + 1] = k .. "=" .. n end
+  table.sort(parts)
+  return table.concat(parts, " ")
+end
+
 function Scene.render(state, w, h, vw, vh)
+  Scene.lastNil = nil
   local b = state.bundle
-  if not b then return nil end
+  if not b then
+    Scene.lastNil = "gen3: no scene bundle"
+    return nil
+  end
   b.game = state.game
   Scene.prefetch(state)
   local root = ChunkMesher.record(b.entries[1].job)
-  if root and root.state == "failed" and not root.body then return nil end
+  if root and root.state == "failed" and not root.body then
+    Scene.lastNil = "gen3: root mesh failed: " .. tostring(root.error)
+    return nil
+  end
   local list = drawables(b)
-  if #list == 0 then return nil end
+  if #list == 0 then
+    Scene.lastNil = "gen3: no built meshes for " .. tostring(b.rootId) .. " (" .. entryStates(b) .. ")"
+    return nil
+  end
   if b.readyAt then b.everDrawn = true end
   stats.drawCalls, stats.vertices = 0, 0
 
@@ -1064,7 +1087,11 @@ function Scene.render(state, w, h, vw, vh)
   local sky = VoxelScene._skyFor({ def = b.def, id = b.rootId })
   local began = Voxel3D.beginScene(w, h, cx, cy, vw, vh, sky)
   Voxel3D.lite = false
-  if not began then Voxel3D.focusY = nil return nil end
+  if not began then
+    Voxel3D.focusY = nil
+    Scene.lastNil = "gen3: scene begin failed: " .. tostring(Voxel3D.beginFailure)
+    return nil
+  end
   Voxel3D.shadePack, Voxel3D.grade = DayNight.lightScale(outdoor), Lighting.GRADE
   cuts = Cutaway.update(list, dataOf, Voxel3D.eye, pr and pr.wx, pr and pr.gy,
                         pr and pr.wz - 8 + (pr.gz or 0), false, love.timer.getDelta())
