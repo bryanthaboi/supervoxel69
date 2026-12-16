@@ -36,6 +36,7 @@ for gen, version in ipairs({ "red", "gold", "firered" }) do
   end
   local V = { generation = gen, require = get, gen3 = get, mod = {}, read = one }
   modules.SettingsFeature = assert(loadfile(root .. "/lib/SettingsFeature.lua"))(V)
+  modules.Diag = assert(loadfile(root .. "/lib/Diag.lua"))({ mod = {} })
   local full = assert(loadfile(root .. "/lib/FullCache.lua"))(V)
   local states = {}
   local game = { data = { maps = { TOWN = { blocks = { 1 } } } }, stack = { states = states } }

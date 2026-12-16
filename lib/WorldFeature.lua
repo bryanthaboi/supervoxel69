@@ -132,13 +132,18 @@ end
 function WorldFeature.render(ctx, source)
   WorldFeature.flushBlockRefresh()
   VoxelLoading.frame()
-  if not Voxel3D.available() then return nil end
+  WorldFeature.lastNil = nil
+  if not Voxel3D.available() then
+    WorldFeature.lastNil = "3d unavailable"
+    return nil
+  end
   local state, pending = source.state(ctx)
   local d = source.pixelRatio(ctx)
   local sw = math.max(1, math.floor((tonumber(ctx.width) or 1) * d + 0.5))
   local sh = math.max(1, math.floor((tonumber(ctx.height) or 1) * d + 0.5))
   if not state then
     if pending then return cover(source, ctx, sw, sh) end
+    WorldFeature.lastNil = "no world state"
     return nil
   end
 
@@ -159,6 +164,7 @@ function WorldFeature.render(ctx, source)
   local canvas = scene.render(state, crw, crh, ctx.vw, ctx.vh, ctx.paletteFor)
   if not canvas then
     if VoxelState.blocking() then return cover(source, ctx, sw, sh) end
+    WorldFeature.lastNil = scene.lastNil or "scene did not render"
     return nil
   end
 
@@ -171,7 +177,13 @@ function WorldFeature.render(ctx, source)
     return out
   end
   canvas = AntiAlias.resolve(canvas, sw, sh, "world")
-  return canvas and source.present(deep(source, canvas), ctx) or nil
+  if not canvas then
+    WorldFeature.lastNil = "anti-alias resolve failed"
+    return nil
+  end
+  local out = source.present(deep(source, canvas), ctx)
+  if not out then WorldFeature.lastNil = "present returned nothing" end
+  return out
 end
 
 return WorldFeature

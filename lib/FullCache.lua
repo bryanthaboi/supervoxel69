@@ -193,6 +193,9 @@ function full.lookup(map)
   if not blob then
     print("SuperVoxel69: missing mesh " .. key)
     full.misses = full.misses + 1
+    local Diag = V.require("Diag")
+    Diag.count("missing_meshes")
+    Diag.note("last_missing_mesh", key)
     return nil
   end
   full.hits = full.hits + 1
@@ -530,8 +533,17 @@ end
 
 function full.step(game)
   local level = Pipelines.level("supervoxel69")
-  if level <= 0 or game.arena then return false end
   local Diag = V.require("Diag")
+  Diag.note("level", level)
+  Diag.note("world_pipeline", tostring(Pipelines.worldPipeline and Pipelines.worldPipeline()))
+  Diag.note("cache_ready", full.ready == true)
+  Diag.note("cache_maps", full.maps)
+  Diag.note("cache_rebuilt_meshes", full.rebuiltMeshes)
+  Diag.note("cache_error", full.error)
+  Diag.note("mesh_hits", full.hits)
+  Diag.note("mesh_misses", full.misses)
+  Diag.flush(clock())
+  if level <= 0 or game.arena then return false end
   if not Diag.blocked and love.graphics and love.graphics.newShader then
     local Voxel3D = V.require("Voxel3D")
     if not Voxel3D.available() then Diag.report("unavailable", Voxel3D.diagnostics(), true) end
@@ -560,6 +572,7 @@ function full.step(game)
     if not ok then
       full.error = tostring(err)
       print("SuperVoxel69: " .. full.error)
+      Diag.report("cache", full.error, false, true)
       return true
     end
     if err == "waiting" or Pool.capacity() == 0 then break end

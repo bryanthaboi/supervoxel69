@@ -66,9 +66,19 @@ function Diag.environment()
   return env
 end
 
+Diag.status = {}
+Diag.HEARTBEAT = 5
+Diag.NIL_STREAK = 120
+
+local dirty, lastWrite = false, nil
+local nilStreak, nilReason = 0, nil
+
 function Diag.text()
   local out = { "SuperVoxel69 diagnostics", "" }
   dump(Diag.environment(), "", out)
+  out[#out + 1] = ""
+  out[#out + 1] = "[status]"
+  dump(Diag.status, "", out)
   for _, entry in ipairs(entries) do
     out[#out + 1] = ""
     out[#out + 1] = "[" .. entry.kind .. "]"
@@ -78,20 +88,43 @@ function Diag.text()
 end
 
 local function write()
+  dirty = false
   local cache = V.mod and V.mod.cache
   if not (cache and cache.write) then return end
   pcall(cache.write, cache, Diag.FILE, Diag.text())
 end
 
-function Diag.report(kind, detail, block)
+function Diag.note(key, value)
+  if Diag.status[key] ~= value then
+    Diag.status[key] = value
+    dirty = true
+  end
+end
+
+function Diag.count(key)
+  Diag.status[key] = (Diag.status[key] or 0) + 1
+end
+
+function Diag.flush(now)
+  if lastWrite == nil or (dirty and now - lastWrite >= Diag.HEARTBEAT) then
+    lastWrite = now
+    write()
+  end
+end
+
+function Diag.report(kind, detail, block, notify)
   local key = kind .. "\0" .. tostring(type(detail) == "table" and (detail.reason or detail.error) or detail)
   if seen[key] then return false end
   seen[key] = true
   entries[#entries + 1] = { kind = kind, detail = detail }
+  local reason = type(detail) == "table" and (detail.reason or detail.error) or detail
   if block then
     Diag.blocked = true
-    local reason = type(detail) == "table" and detail.reason or detail
     Diag.reason = tostring(reason or kind)
+    Diag.alert = "3D unavailable (" .. Diag.reason .. ")"
+    noticeLeft = Diag.NOTICE_FRAMES
+  elseif notify then
+    Diag.alert = "3D drawing failed (" .. tostring(reason or kind) .. ")"
     noticeLeft = Diag.NOTICE_FRAMES
   end
   if V.mod and V.mod.log and V.mod.log.warn then
@@ -101,10 +134,27 @@ function Diag.report(kind, detail, block)
   return true
 end
 
+function Diag.frame(reason, loading, details)
+  if reason == nil then
+    nilStreak, nilReason = 0, nil
+    Diag.note("last_frame", "3d")
+    return
+  end
+  Diag.note("last_frame", "flat: " .. reason)
+  if loading then return end
+  if reason ~= nilReason then nilStreak, nilReason = 0, reason end
+  nilStreak = nilStreak + 1
+  if nilStreak == Diag.NIL_STREAK then
+    local detail = details and details() or {}
+    detail.reason = reason
+    Diag.report("flat_world", detail, false, true)
+  end
+end
+
 function Diag.notice()
-  if not Diag.blocked or noticeLeft <= 0 then return nil end
-  return "SuperVoxel69: 3D unavailable (" .. Diag.reason
-    .. "). Details: mod_cache/supervoxel69/" .. Diag.FILE .. " in the save folder"
+  if not Diag.alert or noticeLeft <= 0 then return nil end
+  return "SuperVoxel69: " .. Diag.alert .. ". Details: mod_cache/supervoxel69/"
+    .. Diag.FILE .. " in the save folder"
 end
 
 function Diag.drawNotice()
@@ -127,7 +177,9 @@ end
 
 function Diag._reset()
   entries, seen, noticeLeft = {}, {}, 0
-  Diag.blocked, Diag.reason = false, nil
+  Diag.blocked, Diag.reason, Diag.alert = false, nil, nil
+  Diag.status = {}
+  dirty, lastWrite, nilStreak, nilReason = false, nil, 0, nil
 end
 
 return Diag

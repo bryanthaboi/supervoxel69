@@ -147,12 +147,21 @@ mod.content.render_pipelines:register("supervoxel69", {
   end,
 
   drawWorld = function(ctx)
-    if not (V.full and V.full.ready) then return nil end
+    Diag.count("draw_world_calls")
+    if not (V.full and V.full.ready) then
+      Diag.frame("cache not ready", true)
+      return nil
+    end
     local ok, out = pcall(WorldFeature.render, ctx, Source)
-    if ok then return out end
-    Diag.report("render", { reason = "render error", error = tostring(out),
-                            diagnostics = Voxel3D.diagnostics() }, true)
-    error(out, 0)
+    if not ok then
+      Diag.report("render", { reason = "render error", error = tostring(out),
+                              diagnostics = Voxel3D.diagnostics() }, true)
+      error(out, 0)
+    end
+    Diag.frame(out == nil and (WorldFeature.lastNil or "covered") or nil,
+               Voxel.loading == true or (out ~= nil),
+               function() return { diagnostics = Voxel3D.diagnostics() } end)
+    return out
   end,
 
   invalidate = function()
@@ -194,7 +203,7 @@ mod.hooks:wrap("core.update", function(next, game, dt)
 end)
 mod.hooks:wrap("render.hud", function(next, game, viewport)
   if gate then return V.full.draw(game) end
-  if not Diag.blocked then return next(game, viewport) end
+  if not Diag.notice() then return next(game, viewport) end
   local out = { next(game, viewport) }
   Diag.drawNotice()
   return unpack(out)

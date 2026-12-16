@@ -112,7 +112,9 @@ scenario("target", function()
   run("B")
   assert(not files["full/red/partial"])
   local count = 0
-  for _ in pairs(files) do count = count + 1 end
+  for path in pairs(files) do
+    if path ~= "sv69-diag.txt" then count = count + 1 end
+  end
   assert(count == 4)
   assert(not pcall(run, "", "UNKNOWN"))
   files = {}

@@ -30,6 +30,7 @@ local function warnOnce(msg)
   warned[msg] = true
   local log = V.mod and V.mod.log
   if log and log.warn then pcall(log.warn, log, "%s", msg) end
+  V.require("Diag").report("scene", msg)
 end
 
 local function modeColors(paletteFor, map)
@@ -1078,8 +1079,12 @@ local function cullNeighbors(state)
 end
 
 function VoxelScene.render(state, w, h, vw, vh, paletteFor)
+  VoxelScene.lastNil = nil
   local terrain, _, water, _, ring, ringWater = VoxelScene.prefetch(state)
-  if not terrain then return nil end
+  if not terrain then
+    VoxelScene.lastNil = "no terrain mesh for " .. tostring(state.map and state.map.id)
+    return nil
+  end
 
   local cam = state.camera
   local cx, cy = cam.x + vw / 2, cam.y + vh / 2
@@ -1106,11 +1111,13 @@ function VoxelScene.render(state, w, h, vw, vh, paletteFor)
   local began = Voxel3D.beginScene(w, h, cx, cy, vw, vh, skyFor(state.map))
   Voxel3D.lite = false
   if not began then
+    VoxelScene.lastNil = "scene begin failed: " .. tostring(Voxel3D.beginFailure)
     return nil
   end
   cullNeighbors(state)
   local ok, err = pcall(drawScene, state)
   local out = Voxel3D.endScene()
+  if not out then VoxelScene.lastNil = "scene end returned nothing" end
   if ok and warpShade then fade.paletteStepped = true end
   if not ok then
     warnOnce("scene pass failed: " .. tostring(err))

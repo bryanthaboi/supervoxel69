@@ -58,6 +58,7 @@ local modules = {
   LayoutVariants = { each = function(_, _, visit) visit("/a") visit("/b") end },
 }
 local function get(name) return modules[name] or {} end
+modules.Diag = assert(loadfile(root .. "/lib/Diag.lua"))({ mod = {} })
 local full = assert(loadfile(root .. "/lib/FullCache.lua"))({
   generation = 3, require = get, gen3 = get, mod = {}, read = one,
 })

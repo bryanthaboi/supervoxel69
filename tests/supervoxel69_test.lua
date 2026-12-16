@@ -872,7 +872,48 @@ do
   T.eq(full.step({}), false, "the cache does not bake or show its cover while 3D is unavailable")
   Pipelines.level = realLevel
   Diag._reset()
+
+  for _ = 1, Diag.NIL_STREAK - 1 do Diag.frame("scene begin failed: x", false) end
+  T.check(Diag.notice() == nil, "a short run of flat frames raises nothing")
+  Diag.frame("scene begin failed: x", false)
+  T.check((Diag.notice() or ""):find("3D drawing failed", 1, true) ~= nil,
+          "a long run of flat frames outside loading raises the notice")
+  T.check((files["sv69-diag.txt"] or ""):find("flat_world", 1, true) ~= nil,
+          "and writes why the world went flat")
+  T.check(not Diag.blocked, "a flat streak does not stop the bake")
+  Diag._reset()
+  for _ = 1, Diag.NIL_STREAK * 2 do Diag.frame("cache not ready", true) end
+  T.check(Diag.notice() == nil, "flat frames while loading raise nothing")
+
+  files = {}
+  Diag._reset()
+  Diag.note("cache_ready", true)
+  Diag.flush(0)
+  T.check((files["sv69-diag.txt"] or ""):find("cache_ready = true", 1, true) ~= nil,
+          "the first heartbeat writes the file even when nothing failed")
+  files = {}
+  Diag.note("cache_ready", false)
+  Diag.flush(1)
+  T.check(files["sv69-diag.txt"] == nil, "heartbeats are throttled")
+  Diag.flush(1 + Diag.HEARTBEAT)
+  T.check(files["sv69-diag.txt"] ~= nil, "a changed status is written after the throttle")
+  Diag._reset()
   V.mod.cache = realCache
+
+  local Voxel3D = assert(loadfile("mods/supervoxel69/lib/Voxel3D.lua"))(V)
+  local realNewShader = love.graphics.newShader
+  love.graphics.newShader = function(src)
+    if src:find("#define VOXEL_LITE", 1, true) then error("lite says no") end
+    return { full = true, send = function() end, hasUniform = function() return false end,
+             release = function() end }
+  end
+  local sh = Voxel3D.liteShader()
+  T.check(sh and sh.full, "a lite shader that will not compile falls back to the full shader")
+  T.check((Voxel3D.liteError or ""):find("lite says no", 1, true) ~= nil,
+          "and the lite compile error is kept for sv69-diag.txt")
+  T.check(Voxel3D.diagnostics().liteShader.fellBack == true, "diagnostics report the fallback")
+  love.graphics.newShader = realNewShader
+  Voxel3D.invalidate()
 end
 run.release()
 T.finish("supervoxel69")

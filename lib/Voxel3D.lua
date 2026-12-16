@@ -434,16 +434,23 @@ function Voxel3D.shader(grid)
 end
 
 local liteShader = nil
+Voxel3D.liteError = nil
 
 function Voxel3D.liteShader()
   if liteShader == nil then
     local ok, sh = pcall(love.graphics.newShader, source(false, false, true))
+    local first = not ok and tostring(sh) or nil
     if not (ok and sh) then
       ok, sh = pcall(love.graphics.newShader, source(false, true, true))
     end
-    liteShader = (ok and sh) or false
+    if ok and sh then
+      liteShader = sh
+    else
+      Voxel3D.liteError = "mediump: " .. tostring(first) .. "; default: " .. tostring(sh)
+      liteShader = false
+    end
   end
-  return liteShader or nil
+  return liteShader or Voxel3D.shader()
 end
 
 Voxel3D.lite = false
@@ -471,6 +478,7 @@ function Voxel3D.diagnostics()
                              grid = shaderFallbackErrors[true] },
     depth = { formats = DEPTH_FORMATS, failures = depthFailures },
     lastFailure = Voxel3D.beginFailure,
+    liteShader = { error = Voxel3D.liteError, fellBack = liteShader == false },
   }
   if not g then
     out.reason = "no graphics module"
@@ -830,7 +838,7 @@ function Voxel3D.beginScene(w, h, cx, cy, vw, vh, sky, slot)
   Voxel3D.beginFailure = nil
   local sh = Voxel3D.lite and Voxel3D.liteShader() or Voxel3D.shader()
   if not sh then
-    Voxel3D.beginFailure = shaderErrors[false]
+    Voxel3D.beginFailure = shaderErrors[false] or Voxel3D.liteError
                            or "plain scene shader unavailable"
     return false
   end
@@ -1260,6 +1268,7 @@ function Voxel3D.invalidate()
   shaders[false], shaders[true] = nil, nil
   if liteShader then pcall(liteShader.release, liteShader) end
   liteShader = nil
+  Voxel3D.liteError = nil
   if outlineShader then pcall(outlineShader.release, outlineShader) end
   outlineShader, outlining = nil, false
   shaderErrors[false], shaderErrors[true] = nil, nil
