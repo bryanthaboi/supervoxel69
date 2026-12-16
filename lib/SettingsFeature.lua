@@ -65,7 +65,7 @@ function SettingsFeature.new(ctx)
     local Pipelines = require("src.render.Pipelines")
     local rows = {}
     for _, row in ipairs(Pipelines.rows(game)) do
-      if row.id == "pipeline:voxel" then rows[#rows + 1] = row end
+      if row.id == "pipeline:supervoxel69" then rows[#rows + 1] = row end
     end
     for _, entry in ipairs(settings) do
       if not entry.when or entry.when() then
@@ -119,7 +119,7 @@ function SettingsFeature.new(ctx)
         local key = rowKey(out[i])
         if type(key) == "string"
            and ((hideFx and SettingsFeature.ENGINE_FX_ROWS[key])
-             or key == "pipeline:voxel" or key:find("^supervoxel69:")) then
+             or key == "pipeline:supervoxel69" or key:find("^supervoxel69:")) then
           table.remove(out, i)
         end
       end

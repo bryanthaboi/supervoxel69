@@ -629,7 +629,7 @@ do
   feature.installRowsHook()
   local function engineRows()
     return { { id = "tilt" }, { key = "shaderfx" }, { id = "shaderfx2" },
-             { key = "battleBg" }, { id = "zoom" }, { id = "pipeline:voxel" } }
+             { key = "battleBg" }, { id = "zoom" }, { id = "pipeline:supervoxel69" } }
   end
   local function ids(rows)
     local out = {}
@@ -640,7 +640,7 @@ do
   local off = ids(hooks["ui.options.rows"](same, {}, engineRows()))
   T.check(off.tilt and off.shaderfx and off.shaderfx2 and off.battleBg,
           "VOXEL OFF keeps the engine TILT and SHADER FX rows")
-  T.check(not off["pipeline:voxel"] and off["supervoxel69:settings"],
+  T.check(not off["pipeline:supervoxel69"] and off["supervoxel69:settings"],
           "the VOXEL row moves into VOXEL SETTINGS")
   level = 2
   local on = ids(hooks["ui.options.rows"](same, {}, engineRows()))
@@ -654,7 +654,7 @@ do
   T.check(not joined:find("cache") and not joined:find("prebuild")
           and not joined:find("daytime") and not joined:find("atmos"),
           "VOXEL SETTINGS has no cache or baggage rows: " .. joined)
-  for _, want in ipairs({ "supervoxel69:renderScale",
+  for _, want in ipairs({ "pipeline:supervoxel69", "supervoxel69:renderScale",
                           "supervoxel69:aa", "supervoxel69:zoom" }) do
     T.check(joined:find(want, 1, true) ~= nil, "VOXEL SETTINGS has " .. want)
   end
