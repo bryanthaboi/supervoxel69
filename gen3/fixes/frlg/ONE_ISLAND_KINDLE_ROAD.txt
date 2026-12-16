@@ -1,0 +1,8 @@
+level 0,120-0,123 -1
+level 1,124 -1
+level 3,125-5,125 -1
+role 3,125-5,125 water
+role 0,119 water
+level 0,119 -1
+role 2,124 water
+level 2,124 -1

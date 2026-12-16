@@ -1,0 +1,12 @@
+role 8,24-8,28 water
+role 14,24-14,28 water
+level 23,20 0
+level 20,21-23,29 0
+role 15,0-15,5 water
+role 9,3 water
+role 10,4 water
+role 10,5-14,5 water
+role 0,23-7,23 water
+role 15,23 water
+role 15,25-15,29 water
+role 9,27-13,27 water

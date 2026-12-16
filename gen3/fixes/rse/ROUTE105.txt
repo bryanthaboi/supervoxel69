@@ -1,0 +1,4 @@
+prop 15,52
+prop 5,55
+prop 14,55
+prop 5,59

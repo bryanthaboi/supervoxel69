@@ -1,0 +1,37 @@
+{
+  "id": "supervoxel69",
+  "name": "SuperVoxel69",
+  "version": "0.1.0",
+  "api": 2,
+  "entry": "main.lua",
+  "profile": "content",
+  "category": "GRAPHICS",
+  "game_version": "0.0.0-dev || >=0.1.37 <2.0.0",
+  "priority": 100,
+  "dependencies": [],
+  "optional_dependencies": [],
+  "conflicts": [
+    "DRAMATIC_SHAPE",
+    "ds_fp_ceiling",
+    "dramatic_shape_brick",
+    "BATTLE_ART_VOXEL_FORK",
+    "DRAMALESS_SHAPE",
+    "potato_voxel",
+    "voxel_world_gen3",
+    "gmarcs_gen2_voxel_mod",
+    "TERRARIUM"
+  ],
+  "permissions": [
+    "engine_internals",
+    "compute"
+  ],
+  "affects_link": false,
+  "games": [
+    "gen1",
+    "gen2",
+    "gen3"
+  ],
+  "gen2compat": true,
+  "description": "Draws the Gen 1, Gen 2 and Gen 3 overworld as a 3D voxel diorama, on whenever the mod is on. Quality modes from HIGH down to POTATO for slower devices. Based on potato_voxel.",
+  "github": "bryanthaboi/supervoxel69"
+}

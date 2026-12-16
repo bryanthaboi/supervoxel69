@@ -1,0 +1,2 @@
+role 6,0 water
+role 18,0 water

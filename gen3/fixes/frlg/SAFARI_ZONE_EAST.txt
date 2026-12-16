@@ -1,0 +1,10 @@
+role 13,21 floor
+role 16,21 floor
+role 10,29 floor
+role 13,29 floor
+role 16,29 floor
+role 19,29 floor
+role 22,29 floor
+role 25,29 floor
+role 28,29 floor
+role 43,29 floor

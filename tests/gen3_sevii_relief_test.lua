@@ -1,0 +1,76 @@
+local ROOT = (arg and arg[0] or ""):match("^(.*)[/\\]tests[/\\][^/\\]+$") or "."
+
+local failed = 0
+local function check(cond, msg)
+  if cond then
+    print("[ok] " .. msg)
+  else
+    failed = failed + 1
+    print("[FAIL] " .. msg)
+  end
+end
+
+local V = {}
+local loaded = {}
+function V.require() return {} end
+function V.gen3(name)
+  if loaded[name] == nil then loaded[name] = assert(loadfile(ROOT .. "/gen3/" .. name .. ".lua"))(V) end
+  return loaded[name]
+end
+function V.read(rel)
+  local f = io.open(ROOT .. "/" .. rel, "rb")
+  if not f then return nil end
+  local s = f:read("*a")
+  f:close()
+  return s
+end
+
+local Derive = V.gen3("Derive")
+local D = V.gen3("Props").data()
+check(D ~= nil, "frlg_props tables load")
+for _, sec in ipairs({ "sevii_islands_45", "sevii_islands_67" }) do
+  local lumps = D and D.sets[sec] and D.sets[sec].lumps or {}
+  for _, m in ipairs({ 0x212, 0x213, 0x21A, 0x21B }) do
+    local l = lumps[m]
+    check(l and l[1] == "sea" and l[2] == 0x1D9, ("%s sea rock 0x%03X stands as a dome over 0x1D9"):format(sec, m))
+  end
+end
+
+local function fixes(name, W, H)
+  return Derive.fixes(V.read("gen3/fixes/frlg/" .. name .. ".txt"), W, H)
+end
+
+local meadow = fixes("FIVE_ISLAND_MEADOW", 24, 40)
+for x = 3, 5 do
+  check(meadow.role[13 * 24 + x] == Derive.ROLE.cliff, "Meadow tree edge " .. x .. ",13 is cliff")
+end
+
+local pillar = fixes("FIVE_ISLAND_MEMORIAL_PILLAR", 40, 80)
+check(pillar.role[12 * 40 + 12] == Derive.ROLE.cliff and pillar.role[26 * 40 + 12] == Derive.ROLE.cliff,
+  "Memorial Pillar west fence column slopes as cliff")
+check(pillar.level[12 * 40 + 11] == -1, "Memorial Pillar west beach pin kept")
+
+local lav = fixes("LAVENDER_TOWN", 24, 20)
+local g = lav.grid[8 * 24 + 0]
+check(g ~= nil, "Lavender seam corner has a grid pin")
+if g then
+  local west, east = {}, {}
+  for j = 0, 4 do west[#west + 1], east[#east + 1] = g[j * 5 + 1], g[j * 5 + 5] end
+  check(table.concat(west, ",") == "16,12,8,4,0", "Lavender corner west edge meets Route 8's face")
+  check(table.concat(east, ",") == "16,0,0,0,0", "Lavender corner east edge meets x1")
+end
+check(lav.level[0] == 1, "Lavender north lobe pin kept")
+check(lav.role[8 * 24] == nil, "Lavender seam corner role comes from the edge-aware rule, not a pin")
+
+local r4 = fixes("ROUTE_4", 108, 20)
+check(r4.level[0 * 108 + 97] == 2 and r4.level[1 * 108 + 107] == 2 and r4.level[1 * 108 + 96] == nil,
+  "Route 4's east rock block stands at Cerulean's cave block level")
+local cer = fixes("CERULEAN_CITY", 40, 40)
+check(cer.level[0] == 2 and cer.level[11 * 40] == 2 and cer.level[11 * 40 + 3] == 2,
+  "Cerulean cave block reaches the Route 4 seam")
+
+if failed > 0 then
+  print(("gen3_sevii_relief_test: %d failed"):format(failed))
+  os.exit(1)
+end
+print("gen3_sevii_relief_test: all passed")

@@ -1,0 +1,31 @@
+return {
+  summary = "The Gen 1, Gen 2 and Gen 3 overworld as a 3D voxel diorama, on whenever the mod is on.",
+  author = "bryanthaboi",
+  contact = "https://github.com/bryanthaboi/supervoxel69",
+  tags = { "graphics", "3d", "voxel", "render-pipeline", "low-end" },
+  differences = {
+    changed = {
+      "the overworld draws as 3D geometry with depth-buffer occlusion instead of flat y-sorted tiles whenever the mod is on",
+      "the engine's TILT and SHADER FX rows are hidden and switched off",
+      "hotkey 8 steps the VOXEL quality ladder",
+    },
+    added = {
+      "VOXEL quality modes (HIGH / MEDIUM / LOW / POTATO / CUSTOM) under OPTIONS > VOXEL SETTINGS, LOW on phones and HIGH on computers to start",
+      "RENDER SCALE, WATER, AA and ZOOM rows",
+      "terrain meshes build in the background and are cached without any player chore",
+      "a loading cover for cold terrain builds so the flat map never flashes first",
+      "a hand-authored tile shape profile (data/voxel_heights.lua)",
+    },
+    known = {
+      "needs shader and depth-canvas support; without it the world stays 2D",
+      "the first visit to a map shows a short loading cover while its mesh builds",
+    },
+  },
+  credits = {
+    { who = "Nexhas28", for_ = "potato_voxel, the low-end mod this one is built from" },
+    { who = "Zallax and Emerald 3DS contributors", for_ = "the gen 3 voxel method and tree art, used with permission (see NOTICE.md)" },
+    { who = "AverageConsumer", for_ = "the mesh-build loading cover" },
+    { who = "pret/pokered", for_ = "the tile and sprite data the geometry is derived from" },
+  },
+  compat = { engine = ">=0.1.37 <2.0.0", modApi = 2 },
+}

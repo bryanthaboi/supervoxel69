@@ -1,0 +1,9 @@
+role 1,6-1,10 water
+role 17,5-17,10 water
+role 2,11 water
+role 16,11 water
+role 3,12-7,12 water
+role 11,12-15,12 water
+role 6,17-6,20 water
+role 12,17-12,20 water
+role 7,20-11,20 water

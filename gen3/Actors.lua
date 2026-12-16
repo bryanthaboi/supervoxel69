@@ -1,0 +1,703 @@
+local V = ...
+
+local Voxel3D = V.require("Voxel3D")
+local SpriteBillboards = V.require("SpriteBillboards")
+local Voxel = V.require("VoxelState")
+local VoxelScene = V.require("VoxelScene")
+
+local Actors = {}
+
+Actors.SLOT_W, Actors.SLOT_H = 96, 80
+Actors.FOOT_X, Actors.FOOT_Y = 48, 72
+Actors.COLS, Actors.MAX_ROWS = 16, 8
+Actors.MAX = Actors.COLS * Actors.MAX_ROWS
+Actors.START_ROWS = 2
+Actors.ROWS = Actors.START_ROWS
+Actors.START_QUADS = 512
+-- src/core/game3/field_effects.lua:47
+Actors.FEET_H = 8
+-- 3ds_port/src/voxel/voxel_tree.h:43
+Actors.TUFT_HEIGHT = 0.375
+-- 3ds_port/src/voxel/voxel_entities.c:1887
+Actors.DECAL_LIFT = 0.025
+-- 3ds_port/src/voxel/ctr_voxel.c:17716
+Actors.XRAY_COLOR = { 0xF0 / 255, 0xE8 / 255, 0xD8 / 255 }
+Actors.XRAY_ALPHA = 0xA0 / 255
+
+local sheet = nil
+local mesh, verts, cap = nil, nil, 0
+local list, count = {}, 0
+local quads = 0
+local byPos = {}
+local camX, camY = 0, 0
+local overflow = false
+local sig = { n = -1 }
+
+local function ensureSheet()
+  if sheet then return sheet end
+  local ok, c = pcall(love.graphics.newCanvas, Actors.COLS * Actors.SLOT_W, Actors.ROWS * Actors.SLOT_H,
+    { dpiscale = 1 })
+  if not ok then return nil end
+  c:setFilter("nearest", "nearest")
+  sheet = c
+  return sheet
+end
+
+local function growSheet()
+  local rows = math.min(Actors.ROWS * 2, Actors.MAX_ROWS)
+  if rows <= Actors.ROWS then return false end
+  if sheet and sheet.release then pcall(sheet.release, sheet) end
+  sheet = nil
+  Actors.ROWS = rows
+  sig.n = -1
+  return ensureSheet() ~= nil
+end
+
+local function ensureMesh(need)
+  if mesh and need <= cap then return mesh end
+  local size = math.max(cap, Actors.START_QUADS)
+  while size < need do size = size * 2 end
+  size = math.min(size, Actors.MAX * Actors.STRIPS)
+  if size < need then return nil end
+  verts = verts or {}
+  local map = {}
+  for i = 0, size - 1 do
+    for v = 1, 4 do
+      if not verts[i * 4 + v] then verts[i * 4 + v] = { 0, 0, 0, 0, 0, 1 } end
+    end
+    Voxel3D.pushQuad(map, i)
+  end
+  local ok, m = pcall(love.graphics.newMesh, Voxel3D.FORMAT, verts, "triangles", "stream")
+  if not ok then return nil end
+  m:setVertexMap(map)
+  if mesh and mesh ~= m and mesh.release then pcall(mesh.release, mesh) end
+  mesh, cap = m, size
+  sig.n = -1
+  return mesh
+end
+
+local function slotPoint(idx)
+  local s = idx - 1
+  local col, row = s % Actors.COLS, math.floor(s / Actors.COLS)
+  return col * Actors.SLOT_W + Actors.FOOT_X, row * Actors.SLOT_H + Actors.FOOT_Y
+end
+
+local function groundPoint(fx, fy)
+  local key = math.floor(fx * 4 + 0.5) * 65536 + math.floor(fy * 4 + 0.5)
+  local idx = byPos[key]
+  if not idx then
+    if count >= Actors.COLS * Actors.ROWS then
+      if count < Actors.MAX then overflow = true end
+      return -1000, -1000, 1
+    end
+    count = count + 1
+    idx = count
+    local rec = list[idx] or {}
+    list[idx] = rec
+    rec.wx, rec.wz = fx + camX, fy + camY
+    rec.kind, rec.elevation, rec.sx, rec.sz, rec.lay = nil, nil, nil, nil, nil
+    byPos[key] = idx
+  end
+  local sx, sy = slotPoint(idx)
+  return sx, sy, 1
+end
+
+local OPTS = { actorsOnly = true, billboard = true }
+local function noFlash() return nil end
+
+local modules = {}
+function Actors.module(name)
+  local m = modules[name]
+  if m then return m end
+  local ok
+  ok, m = pcall(require, name)
+  if ok and type(m) == "table" then
+    modules[name] = m
+    return m
+  end
+  return nil
+end
+
+local liveGame = nil
+
+local sizes = setmetatable({}, { __mode = "k" })
+
+-- 3ds_port/src/voxel/voxel_entities.c:858
+function Actors.footPad(data, w, h)
+  for y = h - 1, 0, -1 do
+    for x = 0, w - 1 do
+      local _, _, _, a = data:getPixel(x, y)
+      if a > 0 then return h - 1 - y end
+    end
+  end
+  return 0
+end
+
+-- 3ds_port/src/voxel/voxel_entities.c:1127
+function Actors.spriteSize(gid)
+  local Ow = gid and Actors.module("src.core.game3.ow_sprites")
+  local spr = Ow and Ow.peekDraw and Ow.peekDraw(gid)
+  if not (spr and spr.width and spr.height) then return nil end
+  local sz = sizes[spr]
+  if not sz then
+    local pad = 0
+    if spr.imageData then
+      local ok, p = pcall(Actors.footPad, spr.imageData, spr.width, spr.height)
+      pad = ok and math.min(p, spr.height - 1) or 0
+    end
+    sz = { spr.width, spr.height - pad }
+    sizes[spr] = sz
+  end
+  return sz[1], sz[2]
+end
+
+-- 3ds_port/src/voxel/voxel_entities.c:409
+local want, wantN = {}, 0
+local pairPool, pairList, pairN = {}, {}, 0
+
+local function add(kind, px, py, elev, gid, sx, sz)
+  wantN = wantN + 1
+  local w = want[wantN]
+  if not w then
+    w = {}
+    want[wantN] = w
+  end
+  w[1], w[2], w[3], w[4] = kind, px + 8, py + 16, elev
+  w.pw, w.ph = Actors.spriteSize(gid)
+  w.sx, w.sz, w.taken = sx, sz, nil
+end
+
+local function nearer(a, b) return a[1] < b[1] end
+
+local function identify()
+  local Player = Actors.module("src.core.game3.player")
+  local Objects = Actors.module("src.core.game3.objects")
+  wantN = 0
+  if Player then
+    local Ow = Actors.module("src.core.game3.ow_sprites")
+    local gid = Ow and Ow.playerGraphicsId and liveGame and select(2, pcall(Ow.playerGraphicsId, liveGame))
+    add("player", (Player.px or 0) + (Player.spriteXOffset or 0), (Player.py or 0) + (Player.spriteYOffset or 0),
+      Player.elevation, tonumber(gid), (Player.px or 0) + 8, (Player.py or 0) + 8)
+  end
+  if Objects and Objects.forDraw then
+    local ok, objs = pcall(Objects.forDraw)
+    if ok and type(objs) == "table" then
+      local ballId = V.gen3("Snapshot").rse() and 59 or 92
+      for _, eo in ipairs(objs) do
+        local px, py = eo.px or (eo.cellX and eo.cellX * 16), eo.py or (eo.cellY and eo.cellY * 16)
+        if px and py then
+          local shadow = ballId == 59 and eo.graphicsId == 141
+          add(shadow and "submarine" or eo.graphicsId == ballId and "ball" or "npc", px + (eo.raiseX or 0), py + (eo.raiseY or 0), eo.elevation or (eo.def and eo.def.elevation),
+            eo.graphicsId, px + 8, py + 8)
+        end
+      end
+    end
+  end
+  local n, np = wantN, 0
+  for i = 1, count do
+    local r = list[i]
+    r.kind, r.lay, r.taken, r.pw, r.ph = nil, nil, nil, nil, nil
+    for k = 1, n do
+      local w = want[k]
+      local dx, dz = r.wx - w[2], r.wz - w[3]
+      local d = dx * dx + dz * dz
+      if d < 24 * 24 then
+        np = np + 1
+        local p = pairPool[np]
+        if not p then
+          p = {}
+          pairPool[np] = p
+        end
+        p[1], p[2], p[3] = d + (w[1] == "player" and 0 or 0.5), i, k
+        pairList[np] = p
+      end
+    end
+  end
+  for q = pairN, np + 1, -1 do pairList[q] = nil end
+  pairN = np
+  table.sort(pairList, nearer)
+  for q = 1, np do
+    local r, w = list[pairList[q][2]], want[pairList[q][3]]
+    if not r.taken and not w.taken then
+      r.taken, w.taken = true, true
+      r.kind, r.elevation, r.sx, r.sz, r.pw, r.ph = w[1], w[4], w.sx, w.sz, w.pw, w.ph
+    end
+  end
+  local Collision = Actors.module("src.core.game3.collision")
+  for i = 1, count do
+    local r = list[i]
+    local cx, cy = (r.wx - 8) / 16, (r.wz - 32 + Actors.FEET_H) / 16
+    if not r.taken and cx == math.floor(cx) and cy == math.floor(cy) and Collision and Collision.isGrass
+      and Collision.isGrass(cx, cy) then
+      r.kind, r.cx, r.cy, r.sx, r.sz = "grass", cx, cy, cx * 16 + 8, cy * 16 + 8
+    end
+  end
+end
+
+-- 3ds_port/src/voxel/voxel_entities.c:432
+local UNDER_REACH = 12
+local STEP4 = { { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 } }
+function Actors.underDeck(P, x, z, fx, fz, elevation, elevAt)
+  local E3ds = V.gen3("E3ds")
+  local c = E3ds.cut(P, x, z)
+  if not c or math.floor(c.sides / E3ds.THIN_DECK) % 2 ~= 1 or c.ground < 0 then return 0 end
+  local g = E3ds.cell(P, x, z)
+  local deck = g and g[13] / 16 or 0
+  if deck - c.foot < 0.5 or elevAt(x, z) ~= 15 then return 0 end
+  local best, under = UNDER_REACH + 1, false
+  for d = 1, 4 do
+    for k = 1, UNDER_REACH do
+      if k >= best then break end
+      local nx, nz = x + STEP4[d][1] * k, z + STEP4[d][2] * k
+      local e = elevAt(nx, nz)
+      if e ~= 15 then
+        if e == elevation and e ~= nil then
+          local ng = E3ds.cell(P, nx, nz)
+          if nx >= 0 and nz >= 0 and nx < P.w and nz < P.h then
+            best = k
+            under = (ng and ng[13] / 16 or 0) < deck - 0.5
+          end
+        end
+        break
+      end
+    end
+  end
+  local laid = P.under[z * 256 + x]
+  if under and laid then return deck - E3ds.sample(laid.g, fx, fz) end
+  return under and deck - c.foot or 0
+end
+
+local elevL, elevW, elevH = nil, 0, 0
+local function elevAt(x, y)
+  if x < 0 or y < 0 or x >= elevW or y >= elevH then return nil end
+  local c = elevL.cells[y * elevL.width + x + 1]
+  return c and c.elev
+end
+
+-- 3ds_port/src/voxel/voxel_entities.c:483
+function Actors.deck(job, P, fx, fz, elevation)
+  if type(elevation) ~= "number" then elevation = 0 end
+  local snap = job and job.snap
+  local Models = V.gen3("Models")
+  local lift = snap and Models.deckAt(snap.key, fx, fz, elevation, snap) or nil
+  if lift then return lift end
+  if not P and snap and snap.indoor and snap.water then
+    local x, z = math.floor(fx), math.floor(fz)
+    local m = x >= 0 and z >= 0 and x < snap.W and z < snap.H and snap.mids[(z + snap.R) * snap.w + x + snap.R]
+    if m and m >= 0 and snap.water[m % 1024] then return -Models.SUNK end
+  end
+  if not P then return nil end
+  local def = liveGame and snap and liveGame.data.maps[snap.mapId]
+  local L = def and def.midLayout
+  if not L then return nil end
+  elevL, elevW, elevH = L, L.trueWidth or L.width, L.trueHeight or L.height
+  local x, z = math.floor(fx), math.floor(fz)
+  local u = Actors.underDeck(P, x, z, fx, fz, elevation, elevAt)
+  elevL = nil
+  if u ~= 0 then return -u end
+  return nil
+end
+
+-- 3ds_port/src/voxel/voxel_entities.c:1189
+local CARD_CLEAR, PUSH_MAX, PUSH_HEIGHT, FACE_SLACK = 1 / 16, 0.5, 0.25, 1 / 256
+Actors.HALF_W = 0.5
+
+Actors.CARD_HEIGHT = 2
+Actors.upright = true
+Actors.STRIPS = 40
+Actors.EDGE = 8
+Actors.HEADROOM = 24
+
+-- 3ds_port/src/voxel/voxel_entities.c:1191
+function Actors.cardPush(P, cx, cz, halfW, height, base)
+  if not P then return 0 end
+  local E3ds = V.gen3("E3ds")
+  local floor = math.floor
+  local relief = false
+  for y = floor(cz - height), floor(cz) do
+    for x = floor(cx - halfW), floor(cx + halfW) do
+      if not relief and E3ds.isSlope(E3ds.cell(P, x, y)) then relief = true end
+    end
+  end
+  if not relief then return 0 end
+  local feet, lean, worst = E3ds.liftAt(P, cx, cz, base), E3ds.LEAN, -1
+  for i = -1, 1 do
+    local x = cx + i * halfW * 0.75
+    local dv = CARD_CLEAR
+    while dv <= height do
+      local over = (1 - lean) * (E3ds.liftAt(P, x, cz - dv, base) - feet) - dv
+      if over > worst then worst = over end
+      dv = dv + 2 * CARD_CLEAR
+    end
+  end
+  return worst > -CARD_CLEAR and worst + CARD_CLEAR or 0
+end
+
+-- 3ds_port/src/voxel/voxel_entities.c:1244
+function Actors.modelPush(snap, cx, cz, halfW)
+  if not (snap and snap.models) then return 0 end
+  local Models = V.gen3("Models")
+  local y = math.floor(cz)
+  local left, right = cx - halfW + CARD_CLEAR, cx + halfW - CARD_CLEAR
+  local push = 0
+  for x = math.floor(left), math.floor(right) do
+    local need = 0
+    local front = Models.frontAt(snap.key, x, y, left, right, PUSH_HEIGHT, snap)
+    -- 3ds_port/src/voxel/voxel_sprite_slots.c:143
+    local faced = front and front + CARD_CLEAR > cz and front - cz <= PUSH_MAX + FACE_SLACK
+    if faced then
+      need = front - cz + CARD_CLEAR
+    elseif Models.cellAt(snap.key, x, y, snap) then
+      need = CARD_CLEAR
+    end
+    if need > push then push = need end
+  end
+  return push
+end
+
+local FieldView, Tilt = nil, nil
+local vessels, vesselCount = {}, 0
+local ow, spriteDraw, kinds
+local hoenn = { [88] = "launch", [140] = "tidal" }
+local kanto = { [108] = "ferry", [151] = "liner" }
+
+local function captureSprite(gid, x, y, cx, cy, facing, phase, flip, opts)
+  local kind = kinds[gid]
+  if not kind then return spriteDraw(gid, x, y, cx, cy, facing, phase, flip, opts) end
+  local spr = ow.getDraw(gid)
+  if not spr then return true end
+  local _, mirror = ow.pose(spr, facing, phase, flip, opts)
+  local dx, dz = mirror and -1 or 1, 0
+  if kind == "launch" and (facing == "up" or facing == "down") then
+    dx, dz = 0, facing == "up" and 1 or -1
+  end
+  vesselCount = vesselCount + 1
+  local boat = vessels[vesselCount] or {}
+  vessels[vesselCount] = boat
+  boat.kind, boat.texture, boat.dx, boat.dz = kind, spr.image, dx, dz
+  boat.ax, boat.az, boat.y = x + 8, y + 16, 0
+  -- data/maps/CinnabarIsland/scripts.inc:239
+  if kind == "ferry" and require("src.core.game3.map").current == "FR_CINNABAR_ISLAND" then
+    x = math.max(x, 25 * 16)
+  end
+  boat.x = x + 8 + (mirror and -1 or 1) * (spr.drawOffX or 0)
+  boat.z = y + 16 + (spr.drawOffY or 0)
+  return true
+end
+
+function Actors.capture(game, vw, vh, cx, cy)
+  liveGame = game
+  camX, camY = cx, cy
+  FieldView = FieldView or require("src.core.game3.field_view")
+  Tilt = Tilt or require("src.render.Tilt")
+  local G = love.graphics
+  repeat
+    count = 0
+    overflow = false
+    for k in pairs(byPos) do byPos[k] = nil end
+    local c = ensureSheet()
+    if not c then return 0 end
+    local savedPoint, savedFlash = Tilt.groundPoint, FieldView.flashRadius
+    Tilt.groundPoint = groundPoint
+    FieldView.flashRadius = noFlash
+    G.push("all")
+    G.setCanvas(c)
+    G.clear(0, 0, 0, 0)
+    G.origin()
+    G.setShader()
+    vesselCount = 0
+    ow = Actors.module("src.core.game3.ow_sprites")
+    spriteDraw = ow and ow.draw
+    if spriteDraw then
+      kinds = V.gen3("Snapshot").rse() and hoenn or kanto
+      ow.draw = captureSprite
+    end
+    local ok, err = pcall(FieldView.draw, game, vw, vh, OPTS)
+    if spriteDraw then ow.draw = spriteDraw end
+    G.pop()
+    Tilt.groundPoint, FieldView.flashRadius = savedPoint, savedFlash
+    if not ok then error(err, 0) end
+  until not (overflow and growSheet())
+  if not sheet then
+    count = 0
+    return 0
+  end
+  for i = vesselCount + 1, #vessels do vessels[i] = nil end
+  for i = count + 1, #list do list[i] = nil end
+  identify()
+  return count
+end
+
+-- 3ds_port/src/voxel/voxel_entities.c:3207
+function Actors.grassLay(snap, x, y)
+  local Trees = V.gen3("Trees")
+  local t = snap and Trees.table(snap)
+  if not t then return 0 end
+  local R, w = snap.R or 0, snap.w
+  local m = snap.mids and snap.mids[(y + R) * w + (x + R)]
+  if not m or m < 0 then return 0 end
+  local tier = Trees.tierOf(snap)
+  if tier ~= "stack" and t.part(m) == Trees.GRASS then return false end
+  -- 3ds_port/src/voxel/voxel_entities.c:3445
+  if tier ~= "stack" and t.tuft(t.ground(m)) then return Actors.TUFT_HEIGHT end
+  return 0
+end
+
+function Actors.place(placeAt, snapAt)
+  for i = 1, count do
+    local r = list[i]
+    local e = r.elevation
+    if placeAt then
+      local halfW, height = nil, nil
+      if r.kind ~= "grass" and r.kind ~= "ball" then
+        -- 3ds_port/src/voxel/voxel_entities.c:1819
+        halfW = r.pw and r.pw / 32 or Actors.HALF_W
+        height = r.ph and r.ph / 16 or Actors.CARD_HEIGHT
+      end
+      r.gy, r.gz = placeAt(r.sx or r.wx, r.sz or (r.wz - 1), e or 0, halfW, height)
+    else
+      r.gy, r.gz = 0, 0
+    end
+    for j = 1, vesselCount do
+      local boat = vessels[j]
+      if r.wx == boat.ax and r.wz == boat.az then
+        boat.y = r.gy + 1.5
+        if r.kind ~= "player" then r.kind, r.lay = "ship", false end
+      end
+    end
+    if r.kind == "submarine" then
+      r.lay, r.cy = 0, (r.wz - 16) / 16
+      r.gy = r.gy + 1
+    elseif r.kind == "ball" then
+      r.lay = false
+      if snapAt then
+        local snap, x, y = snapAt(r.sx, r.sz)
+        local key = snap and (snap.modelKey or snap.key)
+        if y == 4 and x >= 8 and x <= 10 then
+          if key == "02b6d52993efccf9a2f12fba5aab1a8b" then r.gy, r.gz = 6, 10 end
+          if key == "2360b3e26643d16590ca37780f1884c4" then r.gy, r.gz = 8, 9 end
+        elseif key == "a054ffb84f534532f534533901a437f5" and (x == 4 or x == 5) and y == 3 then
+          r.gy, r.gz = 8, 6
+        elseif key == "e4da0476e46ab528f157125657430dd4" and x == 7 and y == 3 then
+          r.gy, r.gz = 6, 5.5
+        end
+      end
+    end
+    if r.kind == "grass" and snapAt then
+      local snap, lx, ly = snapAt(r.sx, r.sz)
+      r.lay = Actors.grassLay(snap, lx, ly)
+    end
+  end
+  if vesselCount > 0 then
+    local _, player = Actors.player()
+    V.require("Ships").place(vessels, player)
+  end
+end
+
+local function unchanged(a, eye)
+  if sig.n ~= count or sig.a ~= a or sig.mesh ~= mesh or sig.rows ~= Actors.ROWS then return false end
+  if eye then
+    if sig.ex ~= eye[1] or sig.ey ~= eye[2] or sig.ez ~= eye[3] then return false end
+  elseif sig.ex ~= nil then
+    return false
+  end
+  for i = 1, count do
+    local r, s = list[i], sig[i]
+    if s[1] ~= r.wx or s[2] ~= r.wz or s[3] ~= r.gy or s[4] ~= r.gz or s[5] ~= r.lay or s[6] ~= r.pw
+      or s[7] ~= r.ph or s[8] ~= r.cy then
+      return false
+    end
+  end
+  return true
+end
+
+local function remember(a, eye)
+  sig.n, sig.a, sig.mesh, sig.rows = count, a, mesh, Actors.ROWS
+  if eye then
+    sig.ex, sig.ey, sig.ez = eye[1], eye[2], eye[3]
+  else
+    sig.ex, sig.ey, sig.ez = nil, nil, nil
+  end
+  for i = 1, count do
+    local r = list[i]
+    local s = sig[i]
+    if not s then
+      s = {}
+      sig[i] = s
+    end
+    s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8] = r.wx, r.wz, r.gy, r.gz, r.lay, r.pw, r.ph, r.cy
+  end
+end
+
+function Actors.build()
+  if count == 0 then
+    sig.n = -1
+    quads = 0
+    return nil, 0
+  end
+  local SW, SH = Actors.SLOT_W, Actors.SLOT_H
+  local up, down = Actors.FOOT_Y, SH - Actors.FOOT_Y
+  local abs, min, ceil, max = math.abs, math.min, math.ceil, math.max
+  local q = 0
+  for i = 1, count do
+    local r = list[i]
+    local rps = (r.pw or 16) > 16 and 2 or 4
+    local rtop = max(0, up - ceil(((r.ph or 32) + Actors.HEADROOM) / rps) * rps)
+    local nq = min(Actors.STRIPS, ceil((SH - rtop) / rps))
+    r.q0, r.qn, r.rps, r.rtop = q, nq, rps, rtop
+    q = q + nq
+  end
+  local m = ensureMesh(max(q, 1))
+  if not m then
+    sig.n = -1
+    quads = 0
+    return nil, 0
+  end
+  quads = q
+  local a = max(VoxelScene.spriteLean or Voxel.angle, 0.05)
+  local eye = Actors.upright and Voxel3D.eye or nil
+  if unchanged(a, eye) then
+    m:setDrawRange(1, max(q, 1) * 6)
+    return m, count
+  end
+  local uy, uz = math.sin(a), -math.cos(a)
+  local TW, TH = Actors.COLS * SW, Actors.ROWS * SH
+  local ex, ey, ez3 = nil, nil, nil
+  if eye then ex, ey, ez3 = eye[1], eye[2], eye[3] end
+  for i = 1, count do
+    local r = list[i]
+    local s = i - 1
+    local col, row = s % Actors.COLS, math.floor(s / Actors.COLS)
+    local u0, u1 = (col * SW) / TW, ((col + 1) * SW) / TW
+    local v0, v1 = (row * SH) / TH, ((row + 1) * SH) / TH
+    local by, bz = r.gy, r.wz - 8 + (r.gz or r.gy)
+    local ty, tz = by + uy * up, bz + uz * up
+    local dy, dz = by - uy * down, bz - uz * down
+    if r.lay == false then
+      ty, tz, dy, dz = -1e4, 0, -1e4, 0
+    elseif r.lay then
+      -- 3ds_port/src/voxel/voxel_entities.c:1917
+      local south, k = r.cy * 16 + 16, r.lay
+      local back = 1 - k * (1 - V.gen3("E3ds").LEAN)
+      local lift = r.gy + Actors.DECAL_LIFT * 16
+      local ht, hb = south - (r.wz - up), south - (r.wz + down)
+      ty, tz = lift + ht * k, south + (r.gz or 0) - ht * back
+      dy, dz = lift + hb * k, south + (r.gz or 0) - hb * back
+    end
+    local stand = r.lay == nil and eye
+    local half = min(Actors.FOOT_X, (r.pw or 16) / 2 + Actors.EDGE)
+    local xa, xb = r.wx - half, r.wx + half
+    local ua = u0 + (u1 - u0) * (Actors.FOOT_X - half) / SW
+    local ub = u0 + (u1 - u0) * (Actors.FOOT_X + half) / SW
+    local rps, rtop, q0 = r.rps, r.rtop, r.q0
+    local pxl, pxr, py, pz, pv
+    for k = 0, r.qn do
+      local t = min(rtop + k * rps, SH) / SH
+      local xl, xr = xa, xb
+      local y, z = ty + (dy - ty) * t, tz + (dz - tz) * t
+      if stand then
+        -- 3ds_port/src/voxel/voxel_entities.c:1840
+        local ez = ez3 - z
+        if abs(ez) > 1e-6 then
+          local f = (bz - z) / ez
+          xl, xr, y, z = xa + f * (ex - xa), xb + f * (ex - xb), y + f * (ey - y), bz
+        end
+      end
+      local v = v0 + (v1 - v0) * t
+      if k > 0 then
+        local b = (q0 + k - 1) * 4
+        local p = verts[b + 1]
+        p[1], p[2], p[3], p[4], p[5] = pxl, py, pz, ua, pv
+        p = verts[b + 2]
+        p[1], p[2], p[3], p[4], p[5] = pxr, py, pz, ub, pv
+        p = verts[b + 3]
+        p[1], p[2], p[3], p[4], p[5] = xr, y, z, ub, v
+        p = verts[b + 4]
+        p[1], p[2], p[3], p[4], p[5] = xl, y, z, ua, v
+      end
+      pxl, pxr, py, pz, pv = xl, xr, y, z, v
+    end
+  end
+  remember(a, eye)
+  m:setVertices(verts, 1, max(q, 1) * 4)
+  m:setDrawRange(1, max(q, 1) * 6)
+  return m, count
+end
+
+function Actors.records() return list, count, camX, camY end
+function Actors.texture() return sheet end
+function Actors.count() return count end
+function Actors.quads() return quads end
+
+function Actors.player()
+  for i = 1, count do
+    local r = list[i]
+    if r.kind == "player" then return i, r end
+  end
+  return nil
+end
+
+function Actors.draw(pull)
+  if vesselCount > 0 then
+    local _, player = Actors.player()
+    V.require("Ships").actors(vessels, player)
+  end
+  local m, n = Actors.build()
+  if not m then return 0 end
+  Voxel3D.draw(m, sheet, nil, pull)
+  local balls = 0
+  for i = 1, n do
+    local r = list[i]
+    if r.kind == "ball" then
+      V.gen3("Balls").field(r.wx, r.gy, r.wz - 8 + r.gz)
+      balls = balls + 1
+    end
+  end
+  return n, balls
+end
+
+function Actors.drawGhost(pull)
+  if not mesh or quads == 0 then return 0 end
+  local first, calls = nil, 0
+  for i = 1, count + 1 do
+    local r = i <= count and list[i]
+    if r and (r.kind == "player" or r.kind == "npc") then
+      first = first or r.q0
+    elseif first then
+      if calls == 0 then Voxel3D.beginGhost(Actors.XRAY_COLOR, Actors.XRAY_ALPHA) end
+      mesh:setDrawRange(first * 6 + 1, ((r and r.q0 or quads) - first) * 6)
+      Voxel3D.draw(mesh, sheet, nil, pull)
+      first, calls = nil, calls + 1
+    end
+  end
+  if calls > 0 then
+    Voxel3D.endGhost()
+    mesh:setDrawRange(1, quads * 6)
+  end
+  return calls
+end
+
+function Actors.blobs()
+  SpriteBillboards.blobBegin()
+  local eps = Voxel3D.BLOB_EPS
+  for i = 1, count do
+    local r = list[i]
+    if r.kind == "player" or r.kind == "npc" or r.kind == "ball" then
+      local x, z = Voxel3D.blobPosition(r.wx - 8, r.wz - 16)
+      SpriteBillboards.blobAdd(x + 8, r.gy + eps, z + 8 + (r.gz or r.gy))
+    end
+  end
+  return SpriteBillboards.blobMesh()
+end
+
+function Actors.invalidate()
+  vessels, vesselCount = {}, 0
+  if sheet and sheet.release then pcall(sheet.release, sheet) end
+  if mesh and mesh.release then pcall(mesh.release, mesh) end
+  sheet, mesh, verts, cap = nil, nil, nil, 0
+  count = 0
+  sig.n = -1
+  for k in pairs(modules) do modules[k] = nil end
+end
+
+return Actors

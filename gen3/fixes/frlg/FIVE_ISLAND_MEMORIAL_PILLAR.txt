@@ -1,0 +1,7 @@
+level 11,12-11,27 -1
+level 12,28-14,28 -1
+role 12,12-12,26 cliff
+role 8,3 water
+role 7,4 water
+role 18,20-19,20 water
+role 7,36-8,36 water

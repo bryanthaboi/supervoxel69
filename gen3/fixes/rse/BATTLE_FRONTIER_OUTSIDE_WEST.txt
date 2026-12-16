@@ -1,0 +1,7 @@
+nosign 13,17
+nosign 25,17
+prop 23,42
+prop 24,50
+prop 28,50
+prop 40,6
+prop 55,71

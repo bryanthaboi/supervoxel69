@@ -1,0 +1,4 @@
+nosign 51,15
+prop 0,71
+prop 46,56
+level 39,0-39,1 -3

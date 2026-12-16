@@ -1,0 +1,15 @@
+role 43,0-43,4 water
+role 42,5-42,10 water
+role 19,5-27,5 water
+role 19,6-19,11 water
+role 27,6-27,8 water
+role 28,9-28,10 water
+role 29,11-41,11 water
+role 3,9-6,9 water
+role 6,10-6,12 water
+role 17,12-18,12 water
+role 7,13-10,13 water
+role 14,13-16,13 water
+role 9,14-9,17 water
+role 15,14-15,17 water
+role 10,17-14,17 water
