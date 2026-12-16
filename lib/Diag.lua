@@ -1,0 +1,133 @@
+local V = ...
+
+local Diag = {}
+
+Diag.FILE = "sv69-diag.txt"
+Diag.NOTICE_FRAMES = 900
+
+Diag.blocked = false
+Diag.reason = nil
+
+local entries = {}
+local seen = {}
+local noticeLeft = 0
+
+local function dump(value, indent, out, depth)
+  indent = indent or ""
+  depth = depth or 0
+  if type(value) ~= "table" then
+    out[#out + 1] = indent .. tostring(value)
+    return
+  end
+  if depth > 4 then
+    out[#out + 1] = indent .. "..."
+    return
+  end
+  local keys = {}
+  for k in pairs(value) do keys[#keys + 1] = k end
+  table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+  for _, k in ipairs(keys) do
+    local v = value[k]
+    if type(v) == "table" then
+      out[#out + 1] = indent .. tostring(k) .. ":"
+      dump(v, indent .. "  ", out, depth + 1)
+    else
+      out[#out + 1] = indent .. tostring(k) .. " = " .. tostring(v)
+    end
+  end
+end
+
+local function call(fn, ...)
+  if type(fn) ~= "function" then return nil end
+  local ok, a, b, c, d = pcall(fn, ...)
+  if not ok then return nil end
+  return a, b, c, d
+end
+
+function Diag.environment()
+  local g = love and love.graphics or {}
+  local env = {}
+  local manifest = V.read and V.read("manifest.json")
+  env.mod_version = manifest and manifest:match('"version"%s*:%s*"([^"]+)"') or "?"
+  env.generation = V.generation
+  local okP, Platform = pcall(require, "src.core.Platform")
+  env.platform = okP and type(Platform) == "table" and call(Platform.detect) or "?"
+  local name, version, vendor, device = call(g.getRendererInfo)
+  env.renderer = { name = name, version = version, vendor = vendor, device = device }
+  env.supported = call(g.getSupported)
+  env.limits = call(g.getSystemLimits)
+  local formats = call(g.getCanvasFormats)
+  if type(formats) == "table" then
+    env.depth_formats = {
+      depth16 = formats.depth16, depth24 = formats.depth24, depth32f = formats.depth32f,
+      depth24stencil8 = formats.depth24stencil8, depth32fstencil8 = formats.depth32fstencil8,
+    }
+  end
+  return env
+end
+
+function Diag.text()
+  local out = { "SuperVoxel69 diagnostics", "" }
+  dump(Diag.environment(), "", out)
+  for _, entry in ipairs(entries) do
+    out[#out + 1] = ""
+    out[#out + 1] = "[" .. entry.kind .. "]"
+    dump(entry.detail, "", out)
+  end
+  return table.concat(out, "\n") .. "\n"
+end
+
+local function write()
+  local cache = V.mod and V.mod.cache
+  if not (cache and cache.write) then return end
+  pcall(cache.write, cache, Diag.FILE, Diag.text())
+end
+
+function Diag.report(kind, detail, block)
+  local key = kind .. "\0" .. tostring(type(detail) == "table" and (detail.reason or detail.error) or detail)
+  if seen[key] then return false end
+  seen[key] = true
+  entries[#entries + 1] = { kind = kind, detail = detail }
+  if block then
+    Diag.blocked = true
+    local reason = type(detail) == "table" and detail.reason or detail
+    Diag.reason = tostring(reason or kind)
+    noticeLeft = Diag.NOTICE_FRAMES
+  end
+  if V.mod and V.mod.log and V.mod.log.warn then
+    V.mod.log:warn("%s: %s", kind, tostring(type(detail) == "table" and (detail.error or detail.reason) or detail))
+  end
+  write()
+  return true
+end
+
+function Diag.notice()
+  if not Diag.blocked or noticeLeft <= 0 then return nil end
+  return "SuperVoxel69: 3D unavailable (" .. Diag.reason
+    .. "). Details: mod_cache/supervoxel69/" .. Diag.FILE .. " in the save folder"
+end
+
+function Diag.drawNotice()
+  local text = Diag.notice()
+  if not text then return end
+  noticeLeft = noticeLeft - 1
+  local g = love and love.graphics
+  if not (g and g.print) then return end
+  g.push("all")
+  g.origin()
+  local font = g.getFont and g.getFont()
+  local w = (font and font:getWidth(text) or #text * 7) + 12
+  local h = (font and font:getHeight() or 14) + 8
+  g.setColor(0, 0, 0, 0.75)
+  g.rectangle("fill", 4, 4, w, h)
+  g.setColor(1, 1, 1, 1)
+  g.print(text, 10, 8)
+  g.pop()
+end
+
+function Diag._reset()
+  entries, seen, noticeLeft = {}, {}, 0
+  Diag.blocked, Diag.reason = false, nil
+end
+
+return Diag

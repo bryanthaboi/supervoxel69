@@ -531,6 +531,12 @@ end
 function full.step(game)
   local level = Pipelines.level("supervoxel69")
   if level <= 0 or game.arena then return false end
+  local Diag = V.require("Diag")
+  if not Diag.blocked and love.graphics and love.graphics.newShader then
+    local Voxel3D = V.require("Voxel3D")
+    if not Voxel3D.available() then Diag.report("unavailable", Voxel3D.diagnostics(), true) end
+  end
+  if Diag.blocked then return false end
   local settingsFeature = V.require("SettingsFeature")
   full.editing = settingsFeature.isOpen and settingsFeature.isOpen(game)
   if full.editing then return false end

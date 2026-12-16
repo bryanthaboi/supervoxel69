@@ -842,5 +842,37 @@ do
   T.eq(potato.save.options.pipelines.voxel, 6, "potato_voxel's own level is left alone")
   Pipelines.setLevel("supervoxel69", 1)
 end
+do
+  local Diag = exports.lib.require("Diag")
+  local V = exports.lib
+  local realCache = V.mod.cache
+  local files = {}
+  V.mod.cache = { write = function(_, rel, bytes) files[rel] = bytes; return true end }
+  Diag._reset()
+  T.check(Diag.notice() == nil, "no notice while 3D works")
+  Diag.report("update", "boom")
+  T.check(not Diag.blocked, "an update error alone does not stop the bake")
+  Diag.report("unavailable", { available = false, reason = "scene_shader_compile",
+                               error = "0:12: too many varyings" }, true)
+  T.check(Diag.blocked, "3D unavailable stops the bake")
+  local text = files["sv69-diag.txt"]
+  T.check(text and text:find("scene_shader_compile", 1, true)
+          and text:find("too many varyings", 1, true) and text:find("boom", 1, true),
+          "sv69-diag.txt holds the reason, the shader error and earlier errors")
+  T.check(text and text:find("mod_version", 1, true) and text:find("renderer", 1, true),
+          "sv69-diag.txt carries the mod version and GPU info")
+  T.check((Diag.notice() or ""):find("sv69-diag.txt", 1, true) ~= nil,
+          "the on-screen notice names the file")
+  T.check(Diag.report("unavailable", { reason = "scene_shader_compile" }, true) == false,
+          "the same failure is written once")
+  local full = V.require("FullCache")
+  local Pipelines = require("src.render.Pipelines")
+  local realLevel = Pipelines.level
+  Pipelines.level = function(id) if id == "supervoxel69" then return 1 end return realLevel(id) end
+  T.eq(full.step({}), false, "the cache does not bake or show its cover while 3D is unavailable")
+  Pipelines.level = realLevel
+  Diag._reset()
+  V.mod.cache = realCache
+end
 run.release()
 T.finish("supervoxel69")

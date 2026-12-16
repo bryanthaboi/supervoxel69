@@ -70,6 +70,7 @@ local VoxelLoading = V.require("VoxelLoading")
 local SettingsFeature = V.require("SettingsFeature")
 local RuntimeHooks = V.require("RuntimeHooks")
 local ModSetting = V.require("ModSetting")
+local Diag = V.require("Diag")
 
 DayNight.clockSource = Source.clockHours
 
@@ -94,6 +95,7 @@ local function warnOnce(err)
   if warned[msg] then return end
   warned[msg] = true
   if mod.log and mod.log.warn then mod.log:warn("voxel update failed: %s", msg) end
+  Diag.report("update", msg)
 end
 
 local Settings = SettingsFeature.new({
@@ -132,7 +134,11 @@ mod.content.render_pipelines:register("supervoxel69", {
   actors = "mod",
 
   available = function()
-    return Voxel3D.available()
+    local ok = Voxel3D.available()
+    if not ok and not Diag.blocked then
+      Diag.report("unavailable", Voxel3D.diagnostics(), true)
+    end
+    return ok
   end,
 
   update = function(dt, level)
@@ -141,7 +147,12 @@ mod.content.render_pipelines:register("supervoxel69", {
   end,
 
   drawWorld = function(ctx)
-    if V.full and V.full.ready then return WorldFeature.render(ctx, Source) end
+    if not (V.full and V.full.ready) then return nil end
+    local ok, out = pcall(WorldFeature.render, ctx, Source)
+    if ok then return out end
+    Diag.report("render", { reason = "render error", error = tostring(out),
+                            diagnostics = Voxel3D.diagnostics() }, true)
+    error(out, 0)
   end,
 
   invalidate = function()
@@ -183,7 +194,10 @@ mod.hooks:wrap("core.update", function(next, game, dt)
 end)
 mod.hooks:wrap("render.hud", function(next, game, viewport)
   if gate then return V.full.draw(game) end
-  return next(game, viewport)
+  if not Diag.blocked then return next(game, viewport) end
+  local out = { next(game, viewport) }
+  Diag.drawNotice()
+  return unpack(out)
 end)
 for _, hook in ipairs({ "input.key", "input.pointer", "input.gamepad" }) do
   mod.hooks:wrap(hook, function(next, game, ev)
