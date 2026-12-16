@@ -764,13 +764,27 @@ function GeometryStream.encode(records)
   return love.data.compress("string", "zlib", concat(parts), 6)
 end
 
-local zlib
+local zlib, zlibTried
+function GeometryStream.zlib()
+  if zlibTried then return zlib end
+  zlibTried = true
+  pcall(ffi.cdef, "int uncompress(unsigned char *, unsigned long *, const unsigned char *, unsigned long);")
+  if pcall(function() return ffi.C.uncompress end) then
+    zlib = ffi.C
+  else
+    local ok, lib = pcall(ffi.load, ffi.os == "Windows" and "zlib1" or "z")
+    if ok and pcall(function() return lib.uncompress end) then zlib = lib end
+  end
+  return zlib
+end
+
 function GeometryStream.inflate(blob)
   if #blob > GeometryStream.MAX_INFLATED then return nil end
+  local zlib = GeometryStream.zlib()
   if not zlib then
-    ffi.cdef("int uncompress(unsigned char *, unsigned long *, const unsigned char *, unsigned long);")
-    local linked = pcall(function() return ffi.C.uncompress end)
-    zlib = linked and ffi.C or ffi.load(ffi.os == "Windows" and "zlib1" or "z")
+    local ok, out = pcall(love.data.decompress, "string", "zlib", blob)
+    if ok and type(out) == "string" and #out <= GeometryStream.MAX_INFLATED then return out end
+    return nil
   end
   local limit = GeometryStream.MAX_INFLATED
   local capacity = min(limit, max(65536, #blob * 4))

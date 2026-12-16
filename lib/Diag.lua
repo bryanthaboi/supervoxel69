@@ -50,6 +50,11 @@ function Diag.environment()
   local manifest = V.read and V.read("manifest.json")
   env.mod_version = manifest and manifest:match('"version"%s*:%s*"([^"]+)"') or "?"
   env.generation = V.generation
+  local okZ, GS = pcall(V.require, "GeometryStream")
+  if okZ and type(GS) == "table" and GS.zlib then
+    local okL, lib = pcall(GS.zlib)
+    env.inflate_main_thread = okL and lib and "ffi zlib" or "love.data.decompress"
+  end
   local okG, GameVersion = pcall(require, "src.core.GameVersion")
   env.game = okG and type(GameVersion) == "table" and call(GameVersion.get) or "?"
   local okP, Platform = pcall(require, "src.core.Platform")

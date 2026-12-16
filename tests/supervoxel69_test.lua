@@ -915,5 +915,38 @@ do
   love.graphics.newShader = realNewShader
   Voxel3D.invalidate()
 end
+do
+  local Compat = assert(loadfile("mods/supervoxel69/lib/ShaderCompat.lua"))()
+  local realVersion, realNewShader = love.getVersion, love.graphics.newShader
+  local seen = {}
+  love.graphics.newShader = function(src)
+    seen[#seen + 1] = src
+    if src:find("SV69_ATTRIBUTE_LOCATION", 1, true) and src:find("metal", 1, true) then
+      error("located attribute refused")
+    end
+    if not src:find("SV69_ATTRIBUTE_LOCATION", 1, true) and src:find("metal", 1, true) then
+      error("'attribute' index '0' is used more than once")
+    end
+    return { src = src }
+  end
+  love.getVersion = function() return 12, 0, 0, "Bestest Friend" end
+  local sh = Compat.newShader("void main() {}")
+  T.check(sh and sh.src:find("#define SV69_ATTRIBUTE_LOCATION", 1, true) == 1,
+          "LOVE 12 compiles VertexShade at its own attribute location first")
+  seen = {}
+  local _, err = Compat.newShader("metal")
+  T.eq(#seen, 2, "LOVE 12 falls back to the unlocated source when the located one fails")
+  T.check(err and err:find("used more than once", 1, true) and err:find("located attribute refused", 1, true),
+          "and keeps both errors")
+  love.getVersion = function() return 11, 5, 0, "Mysterious Mysteries" end
+  seen = {}
+  sh = Compat.newShader("void main() {}")
+  T.check(sh and #seen == 1 and not sh.src:find("SV69_ATTRIBUTE_LOCATION", 1, true),
+          "LOVE 11 compiles the source unchanged, once")
+  T.check(Compat.SHADE_ATTRIBUTE:find("layout (location = 3) attribute float VertexShade;", 1, true)
+          and Compat.SHADE_ATTRIBUTE:find("#else\nattribute float VertexShade;", 1, true),
+          "VertexShade sits past LOVE 12's three built-in attribute slots")
+  love.getVersion, love.graphics.newShader = realVersion, realNewShader
+end
 run.release()
 T.finish("supervoxel69")

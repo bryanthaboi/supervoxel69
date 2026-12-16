@@ -1146,4 +1146,15 @@ do
 end
 
 
+do
+  local packed = love.data.compress("string", "zlib", ("voxel row "):rep(4000), 6)
+  check(GeometryStream.inflate(packed) == ("voxel row "):rep(4000), "inflate through ffi zlib")
+  local realZlib = GeometryStream.zlib
+  GeometryStream.zlib = function() return nil end
+  check(GeometryStream.inflate(packed) == ("voxel row "):rep(4000),
+        "inflate falls back to love.data.decompress when no zlib library loads (Windows without zlib1.dll)")
+  check(GeometryStream.inflate("not zlib") == nil, "a corrupt blob still inflates to nil on the fallback")
+  GeometryStream.zlib = realZlib
+end
+
 print("cache stream contract tests: PASS")
