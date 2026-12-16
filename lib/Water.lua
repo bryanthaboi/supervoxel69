@@ -121,7 +121,11 @@ varying LOVE_HIGHP_OR_MEDIUMP vec3 vBent;
 uniform mat4 vp;
 uniform mat4 model;
 uniform vec3 curve;
+#ifdef SV69_ATTRIBUTE_LOCATION
+layout (location = 3) attribute float VertexShade;
+#else
 attribute float VertexShade;
+#endif
 uniform vec2 shadePack;
 
 vec4 position(mat4 transform_projection, vec4 vertex_position) {
@@ -512,6 +516,23 @@ end
 
 Water._source = source
 
+local function attributeLocations()
+  local ok, major = pcall(function() return love.getVersion() end)
+  if ok and type(major) == "number" and major >= 12 then return { true, false } end
+  return { false }
+end
+
+local function newShader(src)
+  local errors = {}
+  for _, located in ipairs(attributeLocations()) do
+    local head = located and "#define SV69_ATTRIBUTE_LOCATION 1\n" or ""
+    local ok, sh = pcall(love.graphics.newShader, head .. src)
+    if ok and sh then return sh end
+    errors[#errors + 1] = ok and "newShader returned nil" or tostring(sh)
+  end
+  return nil, table.concat(errors, " | ")
+end
+
 local shaders = { [false] = { [false] = nil, [true] = nil },
                   [true] = { [false] = nil, [true] = nil } }
 
@@ -523,17 +544,15 @@ function Water.shader(grid, half)
     if not (love.graphics and love.graphics.newShader) then
       slot[half] = false
     else
-      local ok, sh = pcall(love.graphics.newShader, source(grid, false, half))
-      if not ok then
-        local bareOk, bareSh = pcall(love.graphics.newShader,
-                                     source(grid, true, half))
-        if bareOk then ok, sh = bareOk, bareSh end
+      local sh, err = newShader(source(grid, false, half))
+      if not sh then
+        local bareSh, bareErr = newShader(source(grid, true, half))
+        sh, err = bareSh, bareSh and nil or (tostring(err) .. "; default: " .. tostring(bareErr))
       end
-      if not ok and V and V.mod and V.mod.log then
-        V.mod.log:warn("water shader did not compile: %s -- lakes draw flat",
-                       tostring(sh))
+      if not sh and V and V.mod and V.mod.log then
+        V.mod.log:warn("water shader did not compile: %s -- lakes draw flat", tostring(err))
       end
-      slot[half] = (ok and sh) or false
+      slot[half] = sh or false
     end
   end
   return slot[half] or nil

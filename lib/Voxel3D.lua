@@ -54,7 +54,11 @@ local SHADER = [[
   uniform vec2 edgeBoxFade;
   uniform float veil;
   uniform vec2 shadePack;
+#ifdef SV69_ATTRIBUTE_LOCATION
+  layout (location = 3) attribute float VertexShade;
+#else
   attribute float VertexShade;
+#endif
   vec4 position(mat4 transform_projection, vec4 vertex_position) {
     vShade = abs(VertexShade);
     if (shadePack.x > 0.5 && vShade >= 2.0) {
@@ -228,6 +232,25 @@ local function source(grid, bare, lite)
 end
 
 Voxel3D._source = source
+
+local function attributeLocations()
+  local ok, major = pcall(function() return love.getVersion() end)
+  if ok and type(major) == "number" and major >= 12 then return { true, false } end
+  return { false }
+end
+
+local function newShader(src)
+  local errors = {}
+  for _, located in ipairs(attributeLocations()) do
+    local head = located and "#define SV69_ATTRIBUTE_LOCATION 1\n" or ""
+    local ok, sh = pcall(love.graphics.newShader, head .. src)
+    if ok and sh then return sh end
+    errors[#errors + 1] = ok and "newShader returned nil" or tostring(sh)
+  end
+  return nil, table.concat(errors, " | ")
+end
+
+Voxel3D.newShader = newShader
 
 local uniformState = setmetatable({}, { __mode = "k" })
 
@@ -409,9 +432,7 @@ function Voxel3D.shader(grid)
       shaders[grid] = false
     else
       local function compile(bare)
-        local ok, sh = pcall(love.graphics.newShader, source(grid, bare))
-        if ok and sh then return sh end
-        return nil, ok and "newShader returned nil" or tostring(sh)
+        return newShader(source(grid, bare))
       end
       local sh, err = compile(false)
       if sh then
@@ -438,15 +459,13 @@ Voxel3D.liteError = nil
 
 function Voxel3D.liteShader()
   if liteShader == nil then
-    local ok, sh = pcall(love.graphics.newShader, source(false, false, true))
-    local first = not ok and tostring(sh) or nil
-    if not (ok and sh) then
-      ok, sh = pcall(love.graphics.newShader, source(false, true, true))
-    end
-    if ok and sh then
+    local sh, first = newShader(source(false, false, true))
+    local err
+    if not sh then sh, err = newShader(source(false, true, true)) end
+    if sh then
       liteShader = sh
     else
-      Voxel3D.liteError = "mediump: " .. tostring(first) .. "; default: " .. tostring(sh)
+      Voxel3D.liteError = "mediump: " .. tostring(first) .. "; default: " .. tostring(err)
       liteShader = false
     end
   end

@@ -916,7 +916,7 @@ do
   Voxel3D.invalidate()
 end
 do
-  local Compat = assert(loadfile("mods/supervoxel69/lib/ShaderCompat.lua"))()
+  local Compat = assert(loadfile("mods/supervoxel69/lib/Voxel3D.lua"))(exports.lib)
   local realVersion, realNewShader = love.getVersion, love.graphics.newShader
   local seen = {}
   love.graphics.newShader = function(src)
@@ -943,9 +943,14 @@ do
   sh = Compat.newShader("void main() {}")
   T.check(sh and #seen == 1 and not sh.src:find("SV69_ATTRIBUTE_LOCATION", 1, true),
           "LOVE 11 compiles the source unchanged, once")
-  T.check(Compat.SHADE_ATTRIBUTE:find("layout (location = 3) attribute float VertexShade;", 1, true)
-          and Compat.SHADE_ATTRIBUTE:find("#else\nattribute float VertexShade;", 1, true),
-          "VertexShade sits past LOVE 12's three built-in attribute slots")
+  for _, rel in ipairs({ "lib/Voxel3D.lua", "lib/Water.lua" }) do
+    local f = assert(io.open("mods/supervoxel69/" .. rel, "r"))
+    local text = f:read("*a")
+    f:close()
+    T.check(text:find("#ifdef SV69_ATTRIBUTE_LOCATION%s+layout %(location = 3%) attribute float VertexShade;%s+#else%s+attribute float VertexShade;") ~= nil
+            and text:find("attributeLocations()", 1, true) ~= nil,
+            rel .. " puts VertexShade past LOVE 12's three built-in attribute slots")
+  end
   love.getVersion, love.graphics.newShader = realVersion, realNewShader
 end
 run.release()
