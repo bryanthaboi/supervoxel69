@@ -529,7 +529,7 @@ local function settings()
 end
 
 function full.step(game)
-  local level = Pipelines.level("voxel")
+  local level = Pipelines.level("supervoxel69")
   if level <= 0 or game.arena then return false end
   local settingsFeature = V.require("SettingsFeature")
   full.editing = settingsFeature.isOpen and settingsFeature.isOpen(game)

@@ -68,7 +68,7 @@ return function(game)
     local id = prefix .. s[1]
     local group, num = s[1]:match("^g(%d+)_(%d+)$")
     if group then id = require("src.import.gba.map_catalog").mapIdFor(tonumber(group), tonumber(num)) end
-    Pipelines.setLevel("voxel", 1)
+    Pipelines.setLevel("supervoxel69", 1)
     if gen == 3 then
       local flags = require("src.core.game3.scripting.flags")
       local space = require("src.core.game3.scripting.space")
@@ -101,7 +101,7 @@ return function(game)
       local b = scene and scene.current()
       ready = (scene and b and b.rootId == id and b.readyAt or not scene and state.ready)
         and (gen ~= 2 or game.world.map.id == id and not game.world.mapSetup)
-        and not loading.active() and not state.loading and draws >= start + 5 and Pipelines.worldPipeline() == "voxel"
+        and not loading.active() and not state.loading and draws >= start + 5 and Pipelines.worldPipeline() == "supervoxel69"
     until ready or love.timer.getTime() - t > waitLimit
     if ready then
       if id:find("DEWFORD_TOWN_GYM") then require("src.core.game3.field_view").setFlashLevel(0) end

@@ -122,7 +122,7 @@ local function updateTick(dt, level)
   publishLoading()
 end
 
-mod.content.render_pipelines:register("voxel", {
+mod.content.render_pipelines:register("supervoxel69", {
   label = "VOXEL",
   levels = Voxel.ANGLE_LABELS,
   priority = 20,
@@ -168,7 +168,7 @@ end)
 
 local function onSave(payload)
   ModSetting.invalidate()
-  if require("src.render.Pipelines").level("voxel") > 0 then
+  if require("src.render.Pipelines").level("supervoxel69") > 0 then
     Settings.pinEngineFx(payload and payload.game)
   end
 end

@@ -89,9 +89,9 @@ function QualityMode.enforce(level, game)
   checked.level, checked.serial = level, ModSetting.serial
   if QualityMode.matches(level) then return end
   local Pipelines = require("src.render.Pipelines")
-  local stored = type(opts.pipelines) == "table" and opts.pipelines.voxel ~= nil
+  local stored = type(opts.pipelines) == "table" and opts.pipelines.supervoxel69 ~= nil
   if stored then
-    Pipelines.setLevel("voxel", QualityMode.CUSTOM_LEVEL)
+    Pipelines.setLevel("supervoxel69", QualityMode.CUSTOM_LEVEL)
   else
     QualityMode.applyMode(level, game)
   end

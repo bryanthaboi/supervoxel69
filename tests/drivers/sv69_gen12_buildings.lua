@@ -27,7 +27,7 @@ return function(game)
     view.viewProjection = function(_, _, w, h)
       return project(cx * 16, cy * 16 - 26 * zoom, w * zoom, h * zoom)
     end
-    Pipelines.setLevel("voxel", 1)
+    Pipelines.setLevel("supervoxel69", 1)
     if id ~= last then
       if gen == 2 then
         game.world.mapScenes.PLAYERS_HOUSE_1F = 1
@@ -50,7 +50,7 @@ return function(game)
       end
       ready = n > 0 and state.ready and map.id == id and (gen == 1 or not game.world.mapSetup)
         and not loading.active() and not state.loading and draws >= start + (id == last and 2 or 5)
-        and Pipelines.worldPipeline() == "voxel"
+        and Pipelines.worldPipeline() == "supervoxel69"
     until ready or love.timer.getTime() - t > 10
     local file = id .. "_" .. name
     local ok = ready and U.still(game, os.getenv("POKEPORT_SHOT_DIR") .. "/" .. file .. ".png")

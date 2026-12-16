@@ -612,7 +612,7 @@ do
   local Pipelines = require("src.render.Pipelines")
   local realLevel = Pipelines.level
   local level = 0
-  Pipelines.level = function(id) if id == "voxel" then return level end return realLevel(id) end
+  Pipelines.level = function(id) if id == "supervoxel69" then return level end return realLevel(id) end
   local hooks = {}
   local fakeMod = {
     hooks = { wrap = function(_, name, fn) hooks[name] = fn end },
@@ -791,9 +791,9 @@ do
 end
 do
   local Pipelines = require("src.render.Pipelines")
-  local def = Pipelines.get("voxel")
+  local def = Pipelines.get("supervoxel69")
   T.check(def and def.required == true, "VOXEL is always on while the mod is on")
-  T.eq(Pipelines.maxLevel("voxel"), 5, "VOXEL picks HIGH through CUSTOM")
+  T.eq(Pipelines.maxLevel("supervoxel69"), 5, "VOXEL picks HIGH through CUSTOM")
   local Voxel = exports.lib.require("VoxelState")
   for _, rung in ipairs(Voxel.HOTKEY_ORDER) do
     T.check(rung > 0, "the quality hotkey never lands on OFF")
@@ -814,20 +814,33 @@ do
   local QualityMode = exports.lib.require("QualityMode")
   local fresh = { save = { options = { pipelines = {} } }, mods = { modOptions = {} },
                   writeOptions = function() end }
-  Pipelines.setLevel("voxel", 3)
+  Pipelines.setLevel("supervoxel69", 3)
   QualityMode.renderSetting:setValue(100, fresh, true)
   QualityMode.enforce(3, fresh)
-  T.eq(Pipelines.level("voxel"), 3, "a fresh install stays on its starting mode")
+  T.eq(Pipelines.level("supervoxel69"), 3, "a fresh install stays on its starting mode")
   T.eq(QualityMode.renderSetting:get(), 50, "a fresh install gets that mode's settings")
-  T.eq(fresh.save.options.pipelines.voxel, 3, "the starting mode is saved")
+  T.eq(fresh.save.options.pipelines.supervoxel69, 3, "the starting mode is saved")
 
-  local stored = { save = { options = { pipelines = { voxel = 3 } } }, mods = { modOptions = {} },
+  local stored = { save = { options = { pipelines = { supervoxel69 = 3 } } }, mods = { modOptions = {} },
                    writeOptions = function() end }
   QualityMode.renderSetting:setValue(75, stored, true)
   QualityMode.enforce(3, stored)
-  T.eq(Pipelines.level("voxel"), QualityMode.CUSTOM_LEVEL,
+  T.eq(Pipelines.level("supervoxel69"), QualityMode.CUSTOM_LEVEL,
        "a saved mode with a hand-changed row still turns CUSTOM")
-  Pipelines.setLevel("voxel", 1)
+  Pipelines.setLevel("supervoxel69", 1)
+
+  local Voxel = exports.lib.require("VoxelState")
+  local potato = { save = { options = { pipelines = { voxel = 6 } } }, mods = { modOptions = {} },
+                   writeOptions = function() end }
+  Pipelines.applyOptions(potato.save.options)
+  T.eq(Pipelines.level("supervoxel69"), Voxel.defaultLevel(),
+       "a potato_voxel level left in the save is not read as a SuperVoxel69 mode")
+  QualityMode.renderSetting:setValue(100, potato, true)
+  QualityMode.enforce(Pipelines.level("supervoxel69"), potato)
+  T.check(Pipelines.level("supervoxel69") ~= QualityMode.CUSTOM_LEVEL,
+          "a potato_voxel save does not drop SuperVoxel69 into CUSTOM")
+  T.eq(potato.save.options.pipelines.voxel, 6, "potato_voxel's own level is left alone")
+  Pipelines.setLevel("supervoxel69", 1)
 end
 run.release()
 T.finish("supervoxel69")

@@ -53,7 +53,7 @@ return function(game)
         end
       end
     end
-    Pipelines.setLevel("voxel", 1)
+    Pipelines.setLevel("supervoxel69", 1)
     Map.load(nil, game, id, {x=px, y=py, facing="down"})
     require("src.core.game3.scripting.space")._pendingOnFrame = false
     require("src.ui.game3.map_name_popup").dismiss()
@@ -63,7 +63,7 @@ return function(game)
       U.wait(1)
       bundle = scene.current()
       ready = bundle and bundle.rootId == id and bundle.readyAt and draws >= start + 5
-        and not loading.active() and not state.loading and Pipelines.worldPipeline() == "voxel"
+        and not loading.active() and not state.loading and Pipelines.worldPipeline() == "supervoxel69"
     until ready or love.timer.getTime() - t > 7
     local n = 0
     if ready then

@@ -24,7 +24,7 @@ function SettingsFeature.isOpen(game)
 end
 
 local function voxelOn()
-  return require("src.render.Pipelines").level("voxel") > 0
+  return require("src.render.Pipelines").level("supervoxel69") > 0
 end
 
 local function rowKey(row)

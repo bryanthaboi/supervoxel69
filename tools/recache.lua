@@ -3,7 +3,7 @@ local function build(game)
   full.target(os.getenv("SV69_ONLY_MAPS"), os.getenv("SV69_ONLY_TILESETS"), os.getenv("SV69_FORCE") == "1")
   local level = tonumber(os.getenv("SV69_LEVEL") or "1")
   assert(level and level >= 1 and level <= 5 and level % 1 == 0, "invalid SV69_LEVEL")
-  require("src.render.Pipelines").setLevel("voxel", level)
+  require("src.render.Pipelines").setLevel("supervoxel69", level)
   local start = love.timer.getTime()
   while not full.ready do
     full.step(game)

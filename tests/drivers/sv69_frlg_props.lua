@@ -43,7 +43,7 @@ return function(game)
     local id = "FR_" .. s[1]
     local group, num = s[1]:match("^g(%d+)_(%d+)$")
     if group then id = require("src.import.gba.map_catalog").mapIdFor(tonumber(group), tonumber(num)) end
-    Pipelines.setLevel("voxel", 1)
+    Pipelines.setLevel("supervoxel69", 1)
     assert(game.data.maps[id], id)
     require("src.core.game3.map").load(nil, game, id, {x=s[2], y=s[3], facing="down"})
     space._pendingOnFrame = false
@@ -54,7 +54,7 @@ return function(game)
       U.wait(1)
       local b = scene.current()
       ready = b and b.rootId == id and b.readyAt
-        and not loading.active() and not state.loading and draws >= start + 5 and Pipelines.worldPipeline() == "voxel"
+        and not loading.active() and not state.loading and draws >= start + 5 and Pipelines.worldPipeline() == "supervoxel69"
     until ready or love.timer.getTime() - t > 8
     if ready then
       local cm = ex.lib.require("ChunkMesher")
