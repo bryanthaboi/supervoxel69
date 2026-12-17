@@ -4,10 +4,11 @@ require("love.filesystem")
 require("love.image")
 require("love.data")
 
-local workerId = ...
-local cmdCh = love.thread.getChannel("sv69_geom_cmd")
-local outCh = love.thread.getChannel("sv69_geom_out")
-local cancelCh = love.thread.getChannel("sv69_geom_cancel")
+local workerId, suffix = ...
+suffix = suffix or ""
+local cmdCh = love.thread.getChannel("sv69_geom_cmd" .. suffix)
+local outCh = love.thread.getChannel("sv69_geom_out" .. suffix)
+local cancelCh = love.thread.getChannel("sv69_geom_cancel" .. suffix)
 
 local CANCELLED = setmetatable({}, { __tostring = function() return "cancelled" end })
 local active = nil

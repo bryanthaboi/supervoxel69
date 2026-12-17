@@ -91,7 +91,7 @@ VoxAssets.PROPS = {
   crystal_ledge_se = true, crystal_ledge_sw = true, crystal_ledge_w = true,
   kanto_ledge_13 = true, kanto_ledge_29 = true, kanto_ledge_39 = true,
   kanto_ledge_52 = true, kanto_ledge_54 = true, kanto_ledge_55 = true,
-  pole_stone = true, poles_wood_horizontal = true, poles_wood_vertical = true,
+  pole_stone = true, poles_wood_vertical = true,
   crystal_cut_tree = true,
 }
 VoxAssets.SPREAD = {

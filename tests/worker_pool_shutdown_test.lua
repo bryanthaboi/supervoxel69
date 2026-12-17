@@ -31,7 +31,10 @@ end
 local threads = {}
 local function fakeThread()
   local t = { running = true }
-  function t:start() return true end
+  function t:start(_, suffix)
+    self.suffix = suffix or ""
+    return true
+  end
   function t:isRunning() return self.running end
   function t:getError() return nil end
   threads[#threads + 1] = t
@@ -40,23 +43,24 @@ end
 function api.newThread() return fakeThread() end
 
 local stale = fakeThread()
+stale.suffix = ""
 local cancelSeenAtJoin
+local poolSuffix
 
 local now = 0
 local timer = {}
 function timer.getTime() return now end
 function timer.sleep(s)
   now = now + s
-  local cancel = channels.sv69_geom_cancel
+  local cancel = poolSuffix and channels["sv69_geom_cancel" .. poolSuffix]
   if cancelSeenAtJoin == nil and cancel then cancelSeenAtJoin = cancel.items[1] or false end
-  local cmd = channels.sv69_geom_cmd
-  if not cmd then return end
   local order = { stale }
   for _, t in ipairs(threads) do
     if t ~= stale then order[#order + 1] = t end
   end
   for _, t in ipairs(order) do
-    if t.running and #cmd.items > 0 then
+    local cmd = t.suffix and channels["sv69_geom_cmd" .. t.suffix]
+    if t.running and cmd and #cmd.items > 0 then
       local item = cmd:pop()
       if item.cmd == "quit" then t.running = false end
     end
@@ -85,6 +89,8 @@ stale.running = true
 pool._resetForTests()
 local first = #threads + 1
 pool.start()
+poolSuffix = threads[first] and threads[first].suffix
+check(type(poolSuffix) == "string" and poolSuffix ~= "", "the pool talks to its workers on its own channels")
 gen = pool.submit({ mapId = "B" })
 cancelSeenAtJoin = nil
 local stop = registered[1] or pool.shutdown
@@ -92,13 +98,14 @@ stop()
 
 check(type(cancelSeenAtJoin) == "table" and cancelSeenAtJoin[gen] == true,
   "the in-flight build is cancelled before the join waits on it")
-check(not stale.running, "the stale worker from an earlier session took a quit")
+check(stale.running, "a stale worker from an earlier session cannot take this pool's quit")
 local alive = 0
 for i = first, #threads do
   if threads[i].running then alive = alive + 1 end
 end
-check(#threads >= first and alive == 0, "every pool worker stopped even though a stale worker took a quit")
-check(#channels.sv69_geom_cmd.items == 0, "no stray quit is left for the next session's pool")
+check(#threads >= first and alive == 0, "every pool worker stopped next to a stale worker")
+check(#channels["sv69_geom_cmd" .. poolSuffix].items == 0, "every quit this pool sent was taken by its own workers")
+check(channels.sv69_geom_cmd == nil or #channels.sv69_geom_cmd.items == 0, "nothing lands on the shared channel name")
 check(not pool.working(), "the pool reports it is not working after shutdown")
 
 print(("%d passed, %d failed (worker pool shutdown)"):format(passed, failed))

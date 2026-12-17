@@ -7,3 +7,13 @@ role 35,29 floor
 role 38,29 floor
 role 41,29 floor
 remove 21,30-30,34
+role 27,0 shelf
+role 24,0-24,4 shelf
+role 27,1 cliff
+role 27,2-27,4 shelf
+role 24,5 cliff
+role 27,5 cliff
+role 21,30 cliff
+role 30,30 cliff
+role 21,31-21,35 shelf
+role 30,31-30,35 shelf

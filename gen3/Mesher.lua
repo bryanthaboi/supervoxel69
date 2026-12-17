@@ -350,6 +350,21 @@ function Mesher.build(snap, cmd, progress)
   B.top = top
 
   local ladders = snap.ladder
+  local function faceRows(g, fl)
+    for r = 0, 20, 5 do
+      if g[r + 3] ~= g[r + 2] or g[r + 4] ~= g[r + 2] or g[r + 1] > g[r + 2] or g[r + 5] > g[r + 2] then return nil end
+    end
+    if g[22] ~= fl then return nil end
+    local j, rim = 0, g[2]
+    for r = 1, 3 do
+      if g[r * 5 + 2] >= rim then j, rim = r, g[r * 5 + 2] end
+    end
+    if rim - fl < 8 then return nil end
+    for r = j + 1, 3 do
+      if (g[r * 5 + 2] - fl) * (4 - j) ~= (rim - fl) * (4 - r) then return nil end
+    end
+    return j, rim
+  end
   local function wallLadder(x, y)
     if not (ladders and inMap(x, y) and inMap(x, y - 1)) then return nil end
     local m = midAt(x, y)
@@ -361,38 +376,49 @@ function Mesher.build(snap, cmd, progress)
     if here then
       for i = 2, 25 do if here[i] ~= fl then return nil end end
     end
-    for r = 0, 20, 5 do
-      for i = 2, 5 do if g[r + i] ~= g[r + 1] then return nil end end
+    local j, rim = faceRows(g, fl)
+    if not j then return nil end
+    local up = j == 0 and inMap(x, y - 2) and cell(x, y - 2)
+    if up then
+      local j2, rim2 = faceRows(up, rim)
+      if not (j2 == 0 and rim2 - rim == rim - fl) then up = nil end
     end
-    if g[21] ~= fl then return nil end
-    local j = 0
-    while j < 3 and g[(j + 1) * 5 + 1] == g[1] do j = j + 1 end
-    local rim = g[j * 5 + 1]
-    if rim - fl < 8 then return nil end
-    for r = j + 1, 3 do
-      if (g[r * 5 + 1] - fl) * (4 - j) ~= (rim - fl) * (4 - r) then return nil end
-    end
-    return g, j
+    return g, j, up or nil
   end
-  local function ladderPanel(x, y, g, j)
+  local function ladderPanel(x, y, g, j, up)
     local a0, b0, a1, b1 = metatileUV(midAt(x, y - 1))
     local c0, d0, c1, d1 = metatileUV(midAt(x, y))
     if not (a0 and c0) then return end
-    local yb, yt = g[21] / 16, g[j * 5 + 1] / 16
+    local yb, yt = g[22] / 16, g[j * 5 + 2] / 16
     local zb, zt = y + yb + 1 / 64, y - 1 + j / N + yt + 1 / 64
     local ym, zm = (yb + yt) / 2, (zb + zt) / 2
-    local slope, lift, shift, ref, up, sink = B.slope, B.lift, B.shift, B.leanRef, B.upright, B.sink
+    if up then
+      ym, zm = yt, zt
+      yt = up[2] / 16
+      zt = y - 2 + yt + 1 / 64
+    end
+    local slope, lift, shift, ref, upright, sink = B.slope, B.lift, B.shift, B.leanRef, B.upright, B.sink
     B.slope, B.lift, B.shift, B.leanRef, B.upright, B.sink = true, 0, 0, nil, false, sinks.body
     quad(x, yt, zt, a0, b0, SHADE_TOP, x + 1, yt, zt, a1, b0, SHADE_TOP,
          x + 1, ym, zm, a1, b1, SHADE_TOP, x, ym, zm, a0, b1, SHADE_TOP)
     quad(x, ym, zm, c0, d0, SHADE_TOP, x + 1, ym, zm, c1, d0, SHADE_TOP,
          x + 1, yb, zb, c1, d1, SHADE_TOP, x, yb, zb, c0, d1, SHADE_TOP)
-    B.slope, B.lift, B.shift, B.leanRef, B.upright, B.sink = slope, lift, shift, ref, up, sink
+    B.slope, B.lift, B.shift, B.leanRef, B.upright, B.sink = slope, lift, shift, ref, upright, sink
+  end
+  local function levelAt(x, y)
+    local g = cell(x, y)
+    if not g then return 0 end
+    for i = 2, 25 do if g[i] ~= g[1] then return nil end end
+    return g[1]
   end
   local function ladderFloor(x, y)
-    for _, o in ipairs({ { 0, 1 }, { -1, 0 }, { 1, 0 } }) do
-      local m = inMap(x + o[1], y + o[2]) and midAt(x + o[1], y + o[2])
-      if m and m >= 0 and not ladders[m] and metatileUV(m) then return m end
+    local fl = levelAt(x, y)
+    for pass = 1, 2 do
+      for _, o in ipairs({ { 0, 1 }, { -1, 0 }, { 1, 0 } }) do
+        local nx, ny = x + o[1], y + o[2]
+        local m = inMap(nx, ny) and midAt(nx, ny)
+        if m and m >= 0 and not ladders[m] and metatileUV(m) and (pass == 2 or levelAt(nx, ny) == fl) then return m end
+      end
     end
     return nil
   end
@@ -1099,10 +1125,10 @@ function Mesher.build(snap, cmd, progress)
   if rooms and rooms.panelEdges then edges, panelHeight = rooms.panelEdges(B) end
   local function tile(x, y)
     local u0, v0, u1, v1 = tileUV(x, y)
-    local lg, lj = wallLadder(x, y)
+    local lg, lj, lu = wallLadder(x, y)
     if lg then
       u0, v0, u1, v1 = metatileUV(ladderFloor(x, y))
-      ladderPanel(x, y, lg, lj)
+      ladderPanel(x, y, lg, lj, lu)
     end
     local sea = seaLump(x, y)
     if sea then u0, v0, u1, v1 = metatileUV(sea) end
@@ -1338,10 +1364,10 @@ function Mesher.build(snap, cmd, progress)
       end
       if not art and not sign and cut < 0 then
         if wallLadder(x, y + 1) then art = rockBeside(x, y, g) end
-        local lg, lj = wallLadder(x, y)
+        local lg, lj, lu = wallLadder(x, y)
         if lg then
           art = ladderFloor(x, y) or -1
-          ladderPanel(x, y, lg, lj)
+          ladderPanel(x, y, lg, lj, lu)
         end
       end
       local steps = false

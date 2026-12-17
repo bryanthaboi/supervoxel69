@@ -1,1 +1,3 @@
 level 90,0-95,6 0
+role 91,6-95,6 cliff
+role 64,15 cliff

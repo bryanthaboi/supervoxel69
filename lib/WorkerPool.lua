@@ -15,6 +15,7 @@ local state = {
   count = 0,
   heaps = {},
   cancels = {},
+  suffix = "",
 }
 
 local function threadApi()
@@ -23,6 +24,7 @@ local function threadApi()
 end
 
 local function channel(name)
+  name = name .. state.suffix
   local api = threadApi()
   if not (api and api.getChannel) then return nil end
   local ok, ch = pcall(api.getChannel, name)
@@ -68,7 +70,7 @@ local function spawn(id)
     end
   end
   if not ok or not thread then return nil, thread end
-  local okStart, err = pcall(thread.start, thread, id)
+  local okStart, err = pcall(thread.start, thread, id, state.suffix)
   if not okStart then return nil, err end
   return thread
 end
@@ -76,6 +78,10 @@ end
 function WorkerPool.start()
   if state.started then return true end
   if not WorkerPool.enabled() then return false end
+  local seq = threadApi().getChannel("sv69_pool_seq")
+  local n = (seq:pop() or 0) + 1
+  seq:push(n)
+  state.suffix = "#" .. tostring(n)
   for _ = 1, WorkerPool.workerCount() do
     local thread, err = spawn(#state.threads + 1)
     if thread then
@@ -235,24 +241,19 @@ function WorkerPool.shutdown()
   local ch = channel(CMD_CH)
   if ch then
     ch:clear()
+    for _ = 1, #threads do ch:push({ cmd = "quit" }) end
     local timer = love and love.timer
     local deadline = (timer and timer.getTime and timer.getTime() or 0) + WorkerPool.SHUTDOWN_WAIT
-    local n = running(threads)
-    while n > 0 do
-      for _ = ch:getCount() + 1, n do ch:push({ cmd = "quit" }) end
-      if not (timer and timer.getTime and timer.sleep) or timer.getTime() >= deadline then break end
+    while running(threads) > 0 and timer and timer.getTime and timer.sleep
+        and timer.getTime() < deadline do
       timer.sleep(0.01)
-      n = running(threads)
     end
-    ch:clear()
   end
   state.threads = {}
   state.started = false
   state.inFlight, state.count = {}, 0
   state.cancels = {}
-  local out = channel(OUT_CH)
-  if out then out:clear() end
-  if cancel then cancel:clear() end
+  state.suffix = ""
 end
 
 function WorkerPool._resetForTests()
@@ -263,6 +264,7 @@ function WorkerPool._resetForTests()
   state.inFlight, state.count = {}, 0
   state.heaps = {}
   state.cancels = {}
+  state.suffix = ""
 end
 
 return WorkerPool

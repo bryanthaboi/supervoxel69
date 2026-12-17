@@ -57,8 +57,22 @@ if g then
   local west, east = {}, {}
   for j = 0, 4 do west[#west + 1], east[#east + 1] = g[j * 5 + 1], g[j * 5 + 5] end
   check(table.concat(west, ",") == "16,12,8,4,0", "Lavender corner west edge meets Route 8's face")
-  check(table.concat(east, ",") == "16,0,0,0,0", "Lavender corner east edge meets x1")
+  check(table.concat(east, ",") == "0,0,0,0,0", "Lavender corner east edge meets x1")
 end
+check(lav.role[4 * 24 + 0] == Derive.ROLE.cliff, "Lavender west wall top 0,4 slopes inside its own cell")
+local r12 = fixes("ROUTE_12", 24, 120)
+for _, x in ipairs({ 10, 13 }) do
+  local up, down = lav.grid[19 * 24 + x], r12.grid[0 * 24 + x]
+  local south, north = {}, {}
+  if up and down then
+    for i = 1, 5 do south[i], north[i] = up[20 + i], down[i] end
+  end
+  check(up and down and table.concat(south, ",") == table.concat(north, ","),
+    ("Lavender %d,19 south edge meets Route 12 %d,0 north edge"):format(x, x))
+end
+local r23 = fixes("ROUTE_23", 24, 160)
+check(r23.role[90 * 24 + 2] == Derive.ROLE.wall and r23.role[90 * 24 + 21] == Derive.ROLE.wall,
+  "Route 23 water-art strip keeps its wall role")
 check(lav.level[0] == 1, "Lavender north lobe pin kept")
 check(lav.role[8 * 24] == nil, "Lavender seam corner role comes from the edge-aware rule, not a pin")
 

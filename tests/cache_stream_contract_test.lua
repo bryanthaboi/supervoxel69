@@ -739,7 +739,10 @@ local function fakeThreads()
   end
   function api.newThread()
     local t = { running = true }
-    function t:start() return true end
+    function t:start(_, suffix)
+      self.suffix = suffix or ""
+      return true
+    end
     function t:isRunning() return self.running end
     function t:getError() return self.err end
     threads[#threads + 1] = t
@@ -770,11 +773,12 @@ do
   local g2 = pool.submit({ mapId = "B" })
   check(g1 and g2 and g1 ~= g2, "submits get distinct generations")
   check(pool.submit({ mapId = "C" }) == nil, "submit refuses past capacity")
-  check(channels.sv69_geom_cmd.items[1].cmd == "build", "submit tags the build command")
-  api.getChannel("sv69_geom_out"):push({ kind = "done", gen = g1, heapKB = 900, worker = 1 })
+  local suffix = threads[1].suffix
+  check(channels["sv69_geom_cmd" .. suffix].items[1].cmd == "build", "submit tags the build command")
+  api.getChannel("sv69_geom_out" .. suffix):push({ kind = "done", gen = g1, heapKB = 900, worker = 1 })
   local results, lost = pool.poll()
   check(#results == 1 and lost == nil and pool.inFlight() == 1, "poll frees a slot per result")
-  api.getChannel("sv69_geom_out"):push({ kind = "done", gen = -1, heapKB = 300, worker = 2 })
+  api.getChannel("sv69_geom_out" .. suffix):push({ kind = "done", gen = -1, heapKB = 300, worker = 2 })
   pool.poll()
   local total, per = pool.heapKB()
   check(total == 1200 and per[1] == 900 and per[2] == 300, "the pool sums heaps per worker")

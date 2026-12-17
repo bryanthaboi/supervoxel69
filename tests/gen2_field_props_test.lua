@@ -7,7 +7,10 @@ v.newMesh = function(vertices, indices)
   assert(#indices == #vertices / 4 * 6)
   return vertices
 end
-local props = assert(loadfile(root .. "/lib/FieldProps.lua"))({ require = function() return v end })
+local V = {}
+local ball = assert(loadfile(root .. "/lib/FieldBall.lua"))({ require = function() return v end })
+V.require = function(name) return name == "FieldBall" and ball or v end
+local props = assert(loadfile(root .. "/lib/FieldProps.lua"))(V)
 assert(not props.mesh("SPRITE_ROCKER") and not props.mesh(nil))
 assert(props.bookHeight.ECRUTEAK_ITEMFINDER_HOUSE == 6)
 assert(props.bookHeight.EARLS_POKEMON_ACADEMY == 8)
@@ -19,7 +22,7 @@ for id, height in pairs({ SPRITE_POKEDEX = 2, SPRITE_ROCK = 12, SPRITE_BOULDER =
   for _, p in ipairs(verts) do
     assert(math.abs(p[1]) <= 8 and math.abs(p[3]) <= 8)
     assert(p[4] > 0 and p[4] < 1 and p[5] > 0 and p[5] < 1)
-    if id ~= "SPRITE_POKEDEX" then assert(p[4] >= 2 / 16 and p[4] < 14 / 16) end
+    if id ~= "SPRITE_POKEDEX" then assert((p[4] * 16 - 8) ^ 2 + (p[5] * 16 - 8) ^ 2 <= 7.5 ^ 2 + 1e-9) end
     y0, y1 = math.min(y0, p[2]), math.max(y1, p[2])
     front, back = math.max(front, p[3]), math.min(back, p[3])
     left, right = math.min(left, p[1]), math.max(right, p[1])

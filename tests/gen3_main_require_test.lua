@@ -94,6 +94,20 @@ out = Source.present(canvas, ctx)
 check(out ~= canvas and birds == 1 and riders == 1, "the Fly bird and its rider draw over the 3D view")
 check(overlayAt == nil, "no cut-in once it ends")
 
+FE.flyActive = function() return false end
+local arrows = { {} }
+package.loaded["src.core.game3.itemfinder"] = { sprites = function() return arrows end }
+out = Source.present(canvas, ctx)
+check(out ~= canvas and overlayAt ~= nil, "the Itemfinder arrow draws over the 3D view")
+arrows, overlayAt = {}, nil
+package.loaded["src.core.game3.mirage_tower"] = { _crumbles = { {} } }
+out = Source.present(canvas, ctx)
+check(out ~= canvas and overlayAt ~= nil, "the Mirage Tower crumble draws over the 3D view")
+package.loaded["src.core.game3.mirage_tower"], overlayAt = nil, nil
+out = Source.present(canvas, ctx)
+check(overlayAt == nil, "no overlay once the Itemfinder and the crumble end")
+package.loaded["src.core.game3.itemfinder"] = nil
+
 _G.require = realRequire
 
 print(("gen3 main require: %s"):format(failed == 0 and "PASS" or ("FAIL " .. failed)))

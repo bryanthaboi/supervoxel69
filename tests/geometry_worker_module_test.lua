@@ -125,7 +125,9 @@ if not io.open(ROOT .. "/lib/ModuleBlob.lua", "rb") then
   os.exit(1)
 end
 
-local cmdCh, outCh, cancelCh = channel("sv69_geom_cmd"), channel("sv69_geom_out"), channel("sv69_geom_cancel")
+local SUFFIX = "#7"
+local cmdCh, outCh, cancelCh = channel("sv69_geom_cmd" .. SUFFIX), channel("sv69_geom_out" .. SUFFIX),
+  channel("sv69_geom_cancel" .. SUFFIX)
 local function job(gen, extra)
   local c = { cmd = "build", gen = gen, mapId = "MAP" .. gen, root = ROOT, module = "fake/Mesher",
               key = "k", wantBlob = true, snapshot = { quads = 300 }, paged = false,
@@ -153,7 +155,7 @@ cmdCh:push({ cmd = "hook", fn = function()
   cmdCh.items[#cmdCh.items + 1] = job(5, { cached = assert(codec.encode(bad)), wantBlob = false })
 end })
 
-local ok, err = pcall(assert(loadfile(ROOT .. "/workers/geometry_worker.lua")), 1)
+local ok, err = pcall(assert(loadfile(ROOT .. "/workers/geometry_worker.lua")), 1, SUFFIX)
 check(ok, "the worker loop runs to quit: " .. tostring(err))
 
 local by = {}

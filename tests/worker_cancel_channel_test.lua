@@ -27,9 +27,13 @@ function api.getChannel(name)
   channels[name] = q
   return q
 end
+local suffix = ""
 function api.newThread()
   local t = { running = true }
-  function t:start() return true end
+  function t:start(_, s)
+    suffix = s or ""
+    return true
+  end
   function t:isRunning() return self.running end
   function t:getError() return self.err end
   return t
@@ -45,12 +49,13 @@ if type(pool.cancel) ~= "function" then
 end
 
 local function published()
-  local ch = channels.sv69_geom_cancel
+  local ch = channels["sv69_geom_cancel" .. suffix]
   check(ch == nil or #ch.items <= 1, "the cancel channel holds one set, never a backlog")
   return ch and ch.items[1] or nil
 end
 
 check(pool.start(), "the pool starts")
+check(suffix ~= "", "the pool's workers get their own channel suffix")
 local g1 = pool.submit({ mapId = "A" })
 local g2 = pool.submit({ mapId = "B" })
 check(pool.cancel(nil) == false and pool.cancel(999) == false, "only in-flight jobs can be cancelled")
@@ -63,7 +68,7 @@ set = published()
 check(set and set[g1] and set[g2], "the published set covers both jobs")
 check(pool.inFlight() == 2, "cancelling does not free a slot by itself")
 
-local out = api.getChannel("sv69_geom_out")
+local out = api.getChannel("sv69_geom_out" .. suffix)
 out:push({ kind = "progress", job = g1, mapId = "A", f = 0.5 })
 pool.poll()
 check(pool.cancelling(g1) and pool.inFlight() == 2, "progress does not end a cancel")
@@ -79,8 +84,12 @@ check(published() == nil, "an empty set is not published")
 
 local g3 = pool.submit({ mapId = "C" })
 pool.cancel(g3)
+local poolSuffix = suffix
 pool.shutdown()
-check(not pool.cancelling(g3) and published() == nil, "shutdown clears pending cancels")
+suffix = poolSuffix
+set = published()
+check(not pool.cancelling(g3), "shutdown forgets its pending cancels")
+check(set and set[g3], "shutdown leaves the cancel set for a worker still running its build")
 
 print(("%d passed, %d failed (worker cancel channel)"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

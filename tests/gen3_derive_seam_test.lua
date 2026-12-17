@@ -79,6 +79,45 @@ check(top and top[5] == 16 and (mid == nil or mid[5] == 0),
 local lav = Derive.fixes(V.read("gen3/fixes/frlg/LAVENDER_TOWN.txt"), 24, 20)
 check(lav.role[12 * 24 + 0] == Derive.ROLE.fence, "Lavender's seam fence at 0,12 keeps the fence role")
 
+local SW = 4
+local edge = {}
+for y = -1, 6 do edge[(y + 1) * (SW + 2) + 0] = y >= 2 end
+local rows = { "1111", "1111", "F111", "2211", "2211", "2211" }
+local legend = { ["1"] = { GRASS, false }, ["2"] = { ROCK, true }, ["F"] = { FENCE, true } }
+local seam = snapOf(rows, legend,
+  { midToSlot = slots, art = art(3, pal), sides = { west = true }, edge = edge, frlgProps = "lavender_town" })
+local seamBlob, seamInfo = Derive.build(seam)
+local post = E3ds.cell(E3ds.parse(seamBlob), 0, 2)
+check(seamInfo.roles[2 * SW + 0] == Derive.ROLE.fence, "an FRLG fence on a cliff top keeps the fence role")
+check(post == nil or post[13] == 0, "that fence stands on the walkable level")
+local plain = snapOf(rows, legend, { midToSlot = slots, art = art(3, pal), sides = { west = true }, edge = edge })
+local _, plainInfo = Derive.build(plain)
+check(plainInfo.roles[2 * SW + 0] == Derive.ROLE.cliff, "without FRLG props the same cell stays cliff")
+
+local function fixes(name, W, H) return Derive.fixes(V.read("gen3/fixes/frlg/" .. name .. ".txt"), W, H) end
+local CLIFF, SHELF = Derive.ROLE.cliff, Derive.ROLE.shelf
+local celadon = fixes("CELADON_CITY", 60, 40)
+check(celadon.role[17 * 60 + 23] == CLIFF and celadon.role[17 * 60 + 30] == CLIFF and celadon.role[23 * 60 + 30] == CLIFF,
+  "Celadon pond fences opt out of the fence role")
+local r8 = fixes("ROUTE_8", 72, 20)
+check(r8.role[12 * 72 + 68] == CLIFF and r8.role[12 * 72 + 5] == SHELF and r8.role[13 * 72 + 19] == CLIFF,
+  "Route 8 fences opt out of the fence role")
+local r9 = fixes("ROUTE_9", 72, 20)
+check(r9.role[10 * 72 + 2] == CLIFF and r9.role[7 * 72 + 6] == CLIFF, "Route 9 fences opt out of the fence role")
+local r23 = fixes("ROUTE_23", 24, 160)
+check(r23.role[153 * 24 + 4] == SHELF and r23.role[153 * 24 + 12] == CLIFF, "Route 23 fences opt out of the fence role")
+local bond = fixes("THREE_ISLAND_BOND_BRIDGE", 96, 20)
+check(bond.role[15 * 96 + 64] == CLIFF and bond.role[6 * 96 + 93] == CLIFF, "Bond Bridge fences opt out of the fence role")
+local center = fixes("SAFARI_ZONE_CENTER", 51, 36)
+check(center.role[3 * 51 + 24] == SHELF and center.role[5 * 51 + 27] == CLIFF and center.role[14 * 51 + 45] == nil,
+  "Safari Center log columns opt out, its log rows do not")
+local north = fixes("SAFARI_ZONE_NORTH", 57, 40)
+check(north.role[36 * 57 + 12] == CLIFF and north.role[37 * 57 + 12] == SHELF and north.role[30 * 57 + 52] == nil,
+  "Safari North log columns opt out, its log rows do not")
+local west = fixes("SAFARI_ZONE_WEST", 48, 36)
+check(west.role[2 * 48 + 36] == SHELF and west.role[5 * 48 + 39] == CLIFF and west.role[25 * 48 + 44] == nil,
+  "Safari West log columns opt out, its log rows do not")
+
 if failed > 0 then
   print(("gen3_derive_seam_test: %d failed"):format(failed))
   os.exit(1)

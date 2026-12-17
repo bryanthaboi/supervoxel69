@@ -92,7 +92,7 @@ local function claim(fx, fy)
   list[count] = rec
   rec.wx, rec.wz = fx + camX, fy + camY
   rec.kind, rec.elevation, rec.sx, rec.sz, rec.lay = nil, nil, nil, nil, nil
-  rec.surf, rec.rise, rec.dz = nil, nil, nil
+  rec.surf, rec.rise, rec.dz, rec.fixed = nil, nil, nil, nil
   return count
 end
 
@@ -136,13 +136,103 @@ local function captureSurf()
   love.graphics.pop()
 end
 
+Actors.CULL = 32
+local viewW, viewH = 240, 160
+
+local function inView(fx, fy)
+  local c = Actors.CULL
+  return fx > -c and fy > -c and fx < viewW + c and fy < viewH + c
+end
+
+local function captureDecal(kind, wx, wy, w, h, draw, a, b, c)
+  local fx, fy = wx + w / 2 - camX, wy + h - camY
+  if not inView(fx, fy) then return end
+  local idx = claim(fx, fy)
+  if not idx then return end
+  local r = list[idx]
+  local P = Actors.module("src.core.game3.player")
+  r.fixed, r.elevation = kind, P and P.elevation
+  r.sx, r.sz = wx + w / 2, wy + h / 2
+  local sx, sy = slotPoint(idx)
+  love.graphics.push()
+  love.graphics.translate(sx - fx, sy - fy)
+  draw(a, b, c)
+  love.graphics.pop()
+end
+
+local function standing(wx, wy, draw, a, b, c)
+  local fx, fy = wx - camX, wy - camY
+  if not inView(fx, fy) then return end
+  local sx, sy = groundPoint(fx, fy)
+  if sx == -1000 then return end
+  love.graphics.push()
+  love.graphics.translate(sx - fx, sy - fy)
+  draw(a, b, c)
+  love.graphics.pop()
+end
+
+local function rseEntries(FE)
+  local R = FE.rse and FE.rse()
+  return R and R.drawEntry and type(R._list) == "table" and R or nil
+end
+
+local function captureGround()
+  local FE = Actors.module("src.core.game3.field_effects")
+  if not FE then return end
+  if FE.drawGroundAnim and type(FE._anims) == "table" then
+    for _, anim in ipairs(FE._anims) do
+      if (anim.kind == "ripple" or anim.kind == "tracks" and anim.visible) and anim.cx and anim.cy then
+        captureDecal("decal", anim.cx * 16, anim.cy * 16, 16, 16, FE.drawGroundAnim, anim, camX, camY)
+      end
+    end
+  end
+  local Arrow = Actors.module("src.core.game3.warp_arrow")
+  local s = Arrow and Arrow.draw and Arrow._state
+  if s and s.visible and s.seq and s.cx and s.cy then
+    captureDecal("decal", s.cx * 16, s.cy * 16, 16, 16, Arrow.draw, camX, camY)
+  end
+  local R = rseEntries(FE)
+  if R then
+    for _, e in ipairs(R._list) do
+      if e.layer == "behind" and not e.hidden and e.sheet then
+        local fw, fh = e.sheet.fw, e.sheet.fh
+        captureDecal("decal", e.x - fw / 2, e.y - fh / 2, fw, fh, R.drawEntry, e, camX, camY)
+      end
+    end
+  end
+end
+
+local function captureFront()
+  local FE = Actors.module("src.core.game3.field_effects")
+  if not FE then return end
+  if FE.drawFrontAnim and type(FE._anims) == "table" then
+    for _, anim in ipairs(FE._anims) do
+      if anim.kind == "cut_grass_scatter" and anim.cx and anim.cy then
+        standing(anim.cx * 16 + 8, anim.cy * 16 + 16, FE.drawFrontAnim, anim, camX, camY)
+      elseif anim.kind == "deoxys_rock_destroy" and anim.state == "shatter" and anim.x and anim.y then
+        standing(anim.x + 8, anim.y + 16, FE.drawFrontAnim, anim, camX, camY)
+      end
+    end
+  end
+  local R = rseEntries(FE)
+  if R then
+    for _, e in ipairs(R._list) do
+      if e.layer == "front" and not e.hidden and e.sheet then
+        standing(e.x, e.y + e.sheet.fh / 2, R.drawEntry, e, camX, camY)
+      end
+    end
+  end
+end
+
 local OPTS = { actorsOnly = true, billboard = true }
 local function noFlash() return nil end
 local FieldView, Tilt = nil, nil
 
 local function drawActors(game, vw, vh)
   captureSurf()
+  captureGround()
   FieldView.draw(game, vw, vh, OPTS)
+  captureFront()
 end
 
 local modules = {}
@@ -247,6 +337,8 @@ local function identify()
     r.kind, r.lay, r.taken, r.pw, r.ph = nil, nil, nil, nil, nil
     if r.surf then
       r.kind, r.taken = "surf", true
+    elseif r.fixed then
+      r.kind, r.taken = r.fixed, true
     else
       for k = 1, n do
         local w = want[k]
@@ -443,6 +535,7 @@ end
 function Actors.capture(game, vw, vh, cx, cy)
   liveGame = game
   camX, camY = cx, cy
+  viewW, viewH = tonumber(vw) or 240, tonumber(vh) or 160
   FieldView = FieldView or require("src.core.game3.field_view")
   Tilt = Tilt or require("src.render.Tilt")
   local G = love.graphics
@@ -498,13 +591,84 @@ function Actors.grassLay(snap, x, y)
   return 0
 end
 
+function Actors.waterAt(snapAt, wx, wz)
+  local snap, x, y = nil, nil, nil
+  if snapAt then snap, x, y = snapAt(wx, wz) end
+  if not (snap and snap.water and snap.mids and x and y) then return false end
+  local R = snap.R or 0
+  local m = snap.mids[(y + R) * snap.w + x + R]
+  return m ~= nil and m >= 0 and snap.water[m % 1024] and true or false
+end
+
+local floorMemo = {}
+local function placeShown(Models, snap, p)
+  if snap.modelSkip and snap.modelSkip[p.index] then return false end
+  if p.model.drop then return false end
+  if p.when == Models.NONE then return true end
+  local x, y = p.x + p.whenX, p.y + p.whenY
+  if x < 0 or y < 0 or x >= snap.W or y >= snap.H then return false end
+  local m = snap.liveMids and snap.liveMids[y * 256 + x]
+  if not m then
+    m = snap.mids[(y + (snap.R or 0)) * snap.w + x + (snap.R or 0)]
+    m = m and m >= 0 and m % 1024 or nil
+  end
+  return m == p.when
+end
+
+function Actors.modelFloor(snapAt, wx, wz)
+  local snap, x, y = nil, nil, nil
+  if snapAt then snap, x, y = snapAt(wx, wz) end
+  if not (snap and snap.models and x and y) then return 0 end
+  local Models = V.gen3("Models")
+  if not Models.cellAt(snap.key, x, y, snap) then return 0 end
+  local key = snap.modelKey or snap.key
+  local memo = floorMemo[key]
+  if not memo or memo.hash ~= snap.hash then
+    memo = { hash = snap.hash, M = Models.parse(Models.blob(key)) or false }
+    floorMemo[key] = memo
+  end
+  local id = y * 256 + x
+  if memo[id] then return memo[id] end
+  local M = memo.M
+  local top = 0
+  if M then
+    local blob, u16, Q = M.blob, Models.u16, Models.POS_Q
+    local function s16(o)
+      local v = u16(blob, o)
+      return (v >= 32768 and v - 65536 or v) / Q
+    end
+    for i = 1, #M.places do
+      local p = M.places[i]
+      local m = p.model
+      local fx, fz = x + 0.5 - p.x, y + 0.5 - p.y
+      if fx > 0 and fz > 0 and fx < m.w and fz < m.h and placeShown(Models, snap, p) then
+        local mesh = m.mesh
+        for q = 0, mesh.nq - 1 do
+          local o = mesh.quads + q * 8
+          local x0, x1, z0, z1, h, flat = math.huge, -math.huge, math.huge, -math.huge, nil, true
+          for k = 0, 3 do
+            local v = mesh.verts + u16(blob, o + k * 2) * 11
+            local vx, vy, vz = s16(v), s16(v + 2), s16(v + 4)
+            if h and vy ~= h then flat = false end
+            h = h or vy
+            x0, x1, z0, z1 = math.min(x0, vx), math.max(x1, vx), math.min(z0, vz), math.max(z1, vz)
+          end
+          if flat and h > top and h <= PUSH_HEIGHT and fx >= x0 and fx <= x1 and fz >= z0 and fz <= z1 then top = h end
+        end
+      end
+    end
+  end
+  memo[id] = top * 16
+  return memo[id]
+end
+
 function Actors.place(placeAt, snapAt)
   for i = 1, count do
     local r = list[i]
     local e = r.elevation
     if placeAt then
       local halfW, height = nil, nil
-      if r.kind ~= "grass" and r.kind ~= "ball" and r.kind ~= "surf" then
+      if r.kind ~= "grass" and r.kind ~= "ball" and r.kind ~= "surf" and not r.fixed then
         -- 3ds_port/src/voxel/voxel_entities.c:1819
         halfW = r.pw and r.pw / 32 or Actors.HALF_W
         height = r.ph and r.ph / 16 or Actors.CARD_HEIGHT
@@ -526,6 +690,9 @@ function Actors.place(placeAt, snapAt)
     elseif r.kind == "surf" then
       r.lay, r.cy = 0, (r.wz - 16) / 16
       r.gz = (r.gz or 0) - Actors.SURF_NORTH
+    elseif r.kind == "decal" then
+      r.lay, r.cy = 0, (r.wz - 16) / 16
+      r.rise = (Actors.waterAt(snapAt, r.sx, r.sz) and Actors.waveLift or 0) + Actors.modelFloor(snapAt, r.sx, r.sz)
     elseif r.kind == "player" then
       local Player = Actors.module("src.core.game3.player")
       if Player and Player.flyRide then r.lay = false end

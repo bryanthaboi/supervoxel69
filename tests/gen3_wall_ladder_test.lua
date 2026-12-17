@@ -14,7 +14,9 @@ end
 local md5hex = require("src.core.game3.palette")._md5hex
 local gfx = setmetatable({}, { __index = function() return function() end end })
 gfx.newQuad = function() return {} end
-_G.love = { graphics = gfx, data = { hash = function(_, s) return s end, encode = function(_, _, s) return md5hex(s) end } }
+local CacheBlob = require("src.import.CacheBlob")
+_G.love = { graphics = gfx, data = { hash = function(_, s) return s end, encode = function(_, _, s) return md5hex(s) end,
+  decompress = function(_, _, raw) return CacheBlob.inflate(raw) end } }
 
 local quads = {}
 local GS = { SLOTS = { "body", "ring", "bodyWater", "ringWater", "vox", "ringVox", "grass", "flowers" } }
@@ -158,16 +160,139 @@ for _, q in ipairs(plain) do
 end
 check(fold, "a ladder outside the covered set keeps its flat floor tile")
 
-local function cacheChecks()
+local function ladderShape(list, x)
+  local mine = {}
+  for _, q in ipairs(list) do
+    local s = slotOf(q)
+    local cx = (q[1] + q[4] + q[7] + q[10]) / 64
+    if (s == 1 or s == 2) and cx > x and cx < x + 1 then mine[#mine + 1] = q end
+  end
+  local p, planar, up, lo, hi = mine[1] and corners(mine[1]), #mine >= 2, true, math.huge, -math.huge
+  if p then
+    local ux, uy, uz = p[2][1] - p[1][1], p[2][2] - p[1][2], p[2][3] - p[1][3]
+    local vx, vy, vz = p[4][1] - p[1][1], p[4][2] - p[1][2], p[4][3] - p[1][3]
+    local nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+    local len = math.sqrt(nx * nx + ny * ny + nz * nz)
+    for _, q in ipairs(mine) do
+      if flatQuad(q) then up = false end
+      for _, c in ipairs(corners(q)) do
+        if len == 0 or math.abs(((c[1] - p[1][1]) * nx + (c[2] - p[1][2]) * ny + (c[3] - p[1][3]) * nz) / len) > 1e-3 then
+          planar = false
+        end
+        lo, hi = math.min(lo, c[2]), math.max(hi, c[2])
+      end
+    end
+  end
+  return planar and up, lo, hi
+end
+
+local RW, RH = 7, 7
+local rw = RW + 2 * R
+local roomRows = { "1111111", "1111111", "1144111", "1144211", "1144311", "1111111", "1111111" }
+local roomMids, roomRing, roomBits = {}, {}, {}
+for y = -R, RH + R - 1 do
+  for x = -R, RW + R - 1 do
+    local inside = x >= 0 and y >= 0 and x < RW and y < RH
+    local i = (y + R) * rw + (x + R)
+    roomMids[i] = inside and tonumber(roomRows[y + 1]:sub(x + 1, x + 1)) or ROCK
+    roomRing[i] = not inside
+  end
+end
+for y = 0, RH - 1 do
+  for x = 0, RW - 1 do
+    local m = roomMids[(y + R) * rw + x + R]
+    roomBits[#roomBits + 1] = string.char(((m == ROCK or m == TOP) and 16 or 0) + 3)
+  end
+end
+local header = "SV3I" .. "\0\0" .. string.char(COLS, 0) .. "\0\0\0\0"
+local slotList, pix = {}, {}
+for k = 0, COLS - 1 do slotList[#slotList + 1] = string.char(k, 0) end
+for _ = 0, COLS * 256 - 1 do pix[#pix + 1] = string.char(1) end
+local function room(ladder)
+  quads = {}
+  local snap = { W = RW, H = RH, R = R, w = rw, h = RH + 2 * R, mids = roomMids, ringMask = roomRing, water = {},
+    midToSlot = { [ROCK] = 0, [TOP] = 1, [LADDER] = 2, [FLOOR] = 3, [HOLE] = 4 },
+    cols = COLS, atlasW = COLS * 16, atlasH = 16, outdoor = false, indoor = false,
+    cellBits = table.concat(roomBits), jump = {}, door = {}, cave = {}, sides = {},
+    art = { hash = "ladderroom", idx = header .. table.concat(slotList) .. table.concat(pix), bgr = { [0] = { [0] = 0, [1] = 0x4210 } } },
+    derive = true, source = "derive", deriveKey = "ladderroom", ladder = ladder }
+  local ok, err = pcall(Mesher.build, snap, {})
+  check(ok, "a derived room with a corner ladder builds headless" .. (ok and "" or (": " .. tostring(err))))
+  return quads, E3ds.parse(Derive.build(snap))
+end
+local roomList, RP = room({ [LADDER] = true })
+local panel, plo, phi = ladderShape(roomList, 4)
+check(panel and plo == 0 and phi == 24, ("a ladder against a derived rock corner is one upright panel (y %s..%s)"):format(plo, phi))
+local corner = E3ds.cell(RP, 4, 3)
+local faceCols, openCol = corner ~= nil, corner ~= nil
+if corner then
+  for r = 0, 4 do
+    for k = 2, 5 do if corner[r * 5 + k] ~= face[r * 5 + 1] then faceCols = false end end
+    if corner[r * 5 + 1] ~= 0 then openCol = false end
+  end
+end
+check(faceCols, "the rock cell above a corner ladder derives a plain south face")
+check(openCol, "the face leaves the edge it shares with the walkable floor beside it on the floor")
+local dry = true
+for y = 2, 4 do
+  for x = 2, 3 do if E3ds.cell(RP, x, y) then dry = false end end
+end
+check(dry, "no walkable floor cell in the room picks up relief")
+local roomPlain = room({})
+local plainPanel = ladderShape(roomPlain, 4)
+check(not plainPanel, "a corner ladder outside the covered set keeps the old draping")
+
+local ridge = { 0, 0, 0, 0, 0, 24, 24, 24, 24, 0, 16, 16, 16, 16, 0, 8, 8, 8, 8, 0, 0, 0, 0, 0, 0 }
+cells = {}
+for y = 0, 1 do
+  for x = 0, W - 1 do cells[#cells + 1] = { x, y, flat } end
+end
+for x = 1, 4 do cells[#cells + 1] = { x, 2, x == 2 and ridge or face } end
+local ridgeList = build({ [LADDER] = true })
+local rp, rlo, rhi = ladderShape(ridgeList, 2)
+check(rp and rlo == 0 and rhi == 24, ("a ladder under a rock ridge stands on the ridge's south face (y %s..%s)"):format(rlo, rhi))
+
+local lowRamp, highRamp, crest = {}, {}, {}
+for r = 0, 4 do
+  for k = 1, 5 do
+    lowRamp[r * 5 + k], highRamp[r * 5 + k], crest[r * 5 + k] = 16 - 4 * r, 32 - 4 * r, 32
+  end
+end
+cells = {}
+for x = 0, W - 1 do
+  cells[#cells + 1] = { x, 0, crest }
+  cells[#cells + 1] = { x, 1, highRamp }
+end
+for x = 1, 4 do cells[#cells + 1] = { x, 2, lowRamp } end
+local rampList = build({ [LADDER] = true })
+local mp, mlo, mhi = ladderShape(rampList, 2)
+check(mp and mlo == 0 and mhi == 32, ("a ladder on a two-cell ramp face climbs the whole face (y %s..%s)"):format(mlo, mhi))
+
+local VERSIONS = { "firered", "leafgreen", "emerald", "ruby", "sapphire" }
+local MIN = { firered = { 29, 36 }, leafgreen = { 29, 36 }, emerald = { 30, 15 }, ruby = { 14, 8 }, sapphire = { 14, 8 } }
+local KNOWN = {
+  firered = { "FR_DIGLETTS_CAVE_B1F 3,3", "FR_DIGLETTS_CAVE_B1F 82,71", "FR_NAVEL_ROCK_BASE_PATH_B2F 4,4", "FR_CERULEAN_CAVE_1F 2,4" },
+  leafgreen = { "FR_DIGLETTS_CAVE_B1F 3,3", "FR_DIGLETTS_CAVE_B1F 82,71" },
+  emerald = { "EM_VICTORY_ROAD_B1F 8,3", "EM_METEOR_FALLS_B1F_1R 5,6" },
+  ruby = { "RU_VICTORY_ROAD_B1F 8,3" },
+  sapphire = { "SA_VICTORY_ROAD_B1F 8,3" },
+}
+
+local function cacheChecks(version)
   local GameVersion = require("src.core.GameVersion")
-  GameVersion.set("firered")
+  GameVersion.set(version)
   local Cache = require("tests.game3_cache")
-  Cache.use("firered")
+  Cache.use(version)
   if not Cache.root("scripts/events.lua", { native = true }) then
-    print("[skip] gen3_wall_ladder_test cache checks: " .. tostring(Cache.reason or "no imported FireRed cache"))
+    print("[skip] gen3_wall_ladder_test " .. version .. " cache checks: " .. tostring(Cache.reason or "no imported cache"))
     return
   end
   Cache.mount("scripts/events.lua", { native = true })
+  for _, m in ipairs({ "party_chrome", "bag_chrome", "summary_chrome", "pc_chrome", "shop_chrome", "battle_chrome",
+    "pokedex_chrome", "trainer_card", "tm_case_chrome", "berry_pouch_chrome" }) do
+    package.loaded["src.ui.game3." .. m] = package.loaded["src.ui.game3." .. m] or {}
+  end
+  package.loaded["src.ui.game3.rs.party_chrome"] = package.loaded["src.ui.game3.rs.party_chrome"] or {}
   local Snapshot = V.gen3("Snapshot")
   local Dataset = require("src.core.game3.dataset")
   local game = { data = {} }
@@ -197,16 +322,18 @@ local function cacheChecks()
   local MB = require("src.core.game3.mb")
   local Interaction = require("src.core.game3.scripting.interaction_scripts")
   local function midOf(snap, x, y) return snap.mids[(y + snap.R) * snap.w + x + snap.R] end
-  local function quadsAt(list, snap, x, set)
+  local texH
+  local function quadsAt(list, snap, x, y, set)
     local slots = {}
     for m in pairs(set) do slots[snap.midToSlot[m] or -1] = true end
     local texW, out = snap.cols * 16, {}
     for _, q in ipairs(list) do
       local cx = (q[1] + q[4] + q[7] + q[10]) / 64
+      local cz = (q[3] + q[6] + q[9] + q[12] - (1 - LEAN) * (q[2] + q[5] + q[8] + q[11])) / 64
       local u = (q[13] + q[15] + q[17] + q[19]) / 4
       local v = (q[14] + q[16] + q[18] + q[20]) / 4
-      local slot = math.floor(u * texW / 16) + snap.cols * math.floor(v * snap.atlasH / 16)
-      if cx > x and cx < x + 1 and slots[slot] then out[#out + 1] = q end
+      local slot = math.floor(u * texW / 16) + snap.cols * math.floor(v * texH / 16)
+      if cx > x and cx < x + 1 and cz > y - 2 and cz < y + 1 and slots[slot] then out[#out + 1] = q end
     end
     return out
   end
@@ -235,10 +362,9 @@ local function cacheChecks()
     if not g then return false end
     local here = E3ds.cell(P, x, y)
     local fl = here and here[1] or 0
-    for c = 1, 5 do
-      if g[20 + c] ~= fl or g[c] - fl < 8 then return false end
-    end
-    return true
+    local top = -math.huge
+    for r = 0, 4 do top = math.max(top, g[r * 5 + 3]) end
+    return g[23] == fl and top - fl >= 8
   end
   local function levelWith(P, x, y)
     local g, here = E3ds.cell(P, x, y - 1), E3ds.cell(P, x, y)
@@ -249,13 +375,13 @@ local function cacheChecks()
     return true
   end
   local faces, level, bent, flatOnLevel, other, bare = 0, 0, {}, {}, {}, {}
-  local seen, diglett, holes, liftedHoles = {}, nil, 0, {}
+  local seen, holes, liftedHoles, layered = {}, 0, {}, nil
   for _, id in ipairs(ids) do
     local def = game.data.maps[id]
     pcall(Map.ensureMidLayout, game, id, def)
     bindTileset(Snapshot.pairOf(def))
     local ok, snap = pcall(Snapshot.build, game, id, 1)
-    if ok and snap and snap.ladder then
+    if ok and snap and snap.ladder and (snap.e3ds or snap.derive) then
       local hits, open = {}, {}
       local beh = Interaction.behaviors[snap.pair]
       for y = 1, snap.H - 1 do
@@ -272,13 +398,13 @@ local function cacheChecks()
         quads = {}
         local okB, err = pcall(Mesher.build, snap, {})
         if not okB then bent[#bent + 1] = id .. " build " .. tostring(err) end
+        texH = okB and err and err.decisions and err.decisions.texH or snap.atlasH
         local list = quads
         local P = E3ds.parse(snap.e3ds or Derive.build(snap))
-        if id == "FR_DIGLETTS_CAVE_B1F" then diglett = snap end
         for _, h in ipairs(open) do
           if cliffAbove(P, h[1], h[2]) then
             holes = holes + 1
-            local _, anyFlat, allFlat = shape(quadsAt(list, snap, h[1], { [midOf(snap, h[1], h[2])] = true }))
+            local _, anyFlat, allFlat = shape(quadsAt(list, snap, h[1], h[2], { [midOf(snap, h[1], h[2])] = true }))
             if not (anyFlat and allFlat) then liftedHoles[#liftedHoles + 1] = id .. " " .. h[1] .. "," .. h[2] end
           end
         end
@@ -286,8 +412,27 @@ local function cacheChecks()
           local x, y = h[1], h[2]
           local key = id .. " " .. x .. "," .. y
           seen[key] = true
-          local mine = quadsAt(list, snap, x, { [midOf(snap, x, y)] = true, [midOf(snap, x, y - 1)] = true })
-          local planar, anyFlat = shape(mine)
+          local lm = midOf(snap, x, y)
+          if not layered and Interaction.layers[snap.pair][lm] == 1 and MB.nameOf(beh[lm]) == "LADDER" then
+            layered = not snap.ladder[midOf(snap, x, y - 1)]
+          end
+          local mine, panel, loose = quadsAt(list, snap, x, y, { [lm] = true, [midOf(snap, x, y - 1)] = true }), {}, false
+          for _, q in ipairs(mine) do
+            local nudged = true
+            for _, c in ipairs(corners(q)) do
+              local z = (c[3] - (1 - LEAN) * c[2]) % 2
+              if math.abs(z - 0.25) > 1e-3 then nudged = false end
+            end
+            if nudged then panel[#panel + 1] = q end
+          end
+          for _, q in ipairs(quadsAt(list, snap, x, y, { [lm] = true })) do
+            local inPanel = false
+            for _, p in ipairs(panel) do if p == q then inPanel = true end end
+            if not inPanel then loose = true end
+          end
+          local planar, anyFlat = shape(panel)
+          if loose then planar = false end
+          mine = panel
           if cliffAbove(P, x, y) then
             faces = faces + 1
             if not (planar and not anyFlat) then bent[#bent + 1] = key end
@@ -301,14 +446,14 @@ local function cacheChecks()
             for _, q in ipairs(list) do
               local cx = (q[1] + q[4] + q[7] + q[10]) / 64
               local cz = (q[3] + q[6] + q[9] + q[12]) / 4
-              if flatQuad(q) and q[2] == footY and cx > x and cx < x + 1 and footZ and cz > footZ and cz < footZ + 16 then
+              if flatQuad(q) and math.abs(q[2] - footY) < 1e-3 and cx > x and cx < x + 1 and footZ and cz > footZ and cz < footZ + 16 then
                 floored = true
               end
             end
             if not floored then bare[#bare + 1] = key end
           elseif levelWith(P, x, y) then
             level = level + 1
-            local own = quadsAt(list, snap, x, { [midOf(snap, x, y)] = true })
+            local own = quadsAt(list, snap, x, y, { [lm] = true })
             local _, ownFlat, ownAll = shape(own)
             if not (ownFlat and ownAll) then flatOnLevel[#flatOnLevel + 1] = key end
           else
@@ -318,22 +463,51 @@ local function cacheChecks()
       end
     end
   end
+  local min = MIN[version]
   for _, b in ipairs(bent) do print("  bent " .. b) end
   for _, b in ipairs(flatOnLevel) do print("  not flat " .. b) end
-  print(("  %d covered FRLG ladders on a cliff face, %d on level ground, %d on other derived relief"):format(faces, level, #other))
   for _, o in ipairs(other) do print("  other " .. o) end
-  check(faces >= 15 and #bent == 0, "every covered FRLG ladder under a cliff face is one upright panel on it")
+  print(("  %s: %d covered ladders on a cliff face, %d on level ground, %d on other relief"):format(version, faces, level, #other))
+  check(faces >= min[1] and #bent == 0, version .. ": every covered wall ladder under a cliff face is one upright panel on it")
+  check(#other == 0, version .. ": every covered wall ladder sits on a cliff face or on level ground")
   for _, b in ipairs(bare) do print("  no floor " .. b) end
-  check(#bare == 0, "the cell in front of every FRLG wall ladder panel keeps a floor")
-  check(level >= 30 and #flatOnLevel == 0, "covered FRLG ladders with no cliff above stay flat on the floor")
-  check(seen["FR_DIGLETTS_CAVE_B1F 3,3"] and seen["FR_DIGLETTS_CAVE_B1F 82,71"], "both Diglett's Cave B1F wall ladders are covered")
-  local beh = diglett and Interaction.behaviors[diglett.pair]
-  check(diglett and MB.nameOf(beh[midOf(diglett, 3, 3)]) == "LADDER" and diglett.ladder[midOf(diglett, 3, 3)]
-    and not diglett.ladder[midOf(diglett, 3, 2)], "the covered ladder set comes from the cached metatile layer types")
+  check(#bare == 0, version .. ": the cell in front of every wall ladder panel keeps a floor")
+  check(level >= min[2] and #flatOnLevel == 0, version .. ": covered ladders with no cliff above stay flat on the floor")
+  local known = true
+  for _, k in ipairs(KNOWN[version]) do
+    if not seen[k] then
+      known = false
+      print("  missing " .. k)
+    end
+  end
+  check(known, version .. ": the known wall ladders are in the covered set")
+  check(layered == true, version .. ": the covered ladder set comes from the cached metatile layer types")
   for _, h in ipairs(liftedHoles) do print("  lifted hole " .. h) end
-  check(holes >= 1 and #liftedHoles == 0, ("FRLG ladder holes under a cliff face stay flat on the floor (%d)"):format(holes))
+  check(holes >= 1 and #liftedHoles == 0, ("%s: ladder holes under a cliff face stay flat on the floor (%d)"):format(version, holes))
 end
-cacheChecks()
+
+if arg[1] then
+  cacheChecks(arg[1])
+else
+  local lua = arg[-1] or "luajit"
+  for _, v in ipairs(VERSIONS) do
+    local pipe = io.popen(("%s %s %s 2>&1"):format(lua, arg[0], v))
+    local ran, tail = false, {}
+    for line in pipe:lines() do
+      local mine = line:find("^%[ok%] " .. v .. ":") or line:find("^%[FAIL%] " .. v .. ":")
+      if mine or line:find("^%[skip%] ") then ran = true end
+      if mine or line:find("^%[skip%] ") or line:find("^  ") then print(line) end
+      if line:find("^%[FAIL%] " .. v .. ":") then failed = failed + 1 end
+      tail[#tail + 1] = line
+      if #tail > 6 then table.remove(tail, 1) end
+    end
+    pipe:close()
+    if not ran then
+      for _, l in ipairs(tail) do print("  " .. l) end
+    end
+    check(ran, v .. ": the cache checks ran to the end or skipped")
+  end
+end
 
 if failed > 0 then
   print(("[FAIL] %d gen3 wall ladder checks failed"):format(failed))

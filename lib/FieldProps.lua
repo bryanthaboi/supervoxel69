@@ -30,23 +30,44 @@ local function book()
   return Voxel3D.newMesh(verts, indices)
 end
 
+local UP_Y, UP_Z = math.sin(math.rad(35)), -math.cos(math.rad(35))
+
 -- gfx/sprites.asm:95-96
 local function stone(rough)
-  local verts, indices = {}, {}
+  local verts, hull, indices = {}, {}, {}
   local rings = rough and { {0, 0}, {0, 5}, {3, 7}, {7, 6}, {10, 4}, {12, 0} }
       or { {0, 0}, {0, 5}, {2, 7}, {6, 8}, {10, 7.5}, {13, 6}, {15, 3.5}, {15, 0} }
   local steps = 12
-  local function vertex(i, j)
-    local y, r = rings[i][1], rings[i][2]
-    local a = j * math.pi * 2 / steps
-    if rough and r > 0 then
-      r = r + math.sin(5 * a + i)
-      if y > 0 then y = y + math.cos(3 * a + i) end
+  local points, high, low, tall = {}, -math.huge, math.huge, 0
+  for i, ring in ipairs(rings) do
+    points[i] = {}
+    for j = 0, steps - 1 do
+      local y, r = ring[1], ring[2]
+      local a = j * math.pi * 2 / steps
+      if rough and r > 0 then
+        r = r + math.sin(5 * a + i)
+        if y > 0 then y = y + math.cos(3 * a + i) end
+      end
+      local x, z = r * math.sin(a), r * math.cos(a)
+      local p = y * UP_Y + z * UP_Z
+      points[i][j] = { x, y, z, p }
+      high, low, tall = math.max(high, p), math.min(low, p), math.max(tall, y)
     end
-    local x, z = r * math.sin(a), r * math.cos(a)
-    local u = 8 + (3 - math.abs((j + 3) % steps - 6)) * 1.98 * math.min(1, r / 5)
-    local v = rough and 14 - y or 15 - y * 0.9
-    verts[#verts + 1] = { x, y, z, u / 16, v / 16, 0.68 + y * 0.025 - x * 0.018 + z * 0.01 }
+  end
+  local mid, reach = (high + low) / 2, 0
+  for _, ring in ipairs(points) do
+    for _, q in pairs(ring) do
+      reach = math.max(reach, math.sqrt(q[1] * q[1] + (q[4] - mid) ^ 2))
+    end
+  end
+  local scale = (rough and 6.75 or 7.5) / reach
+  local cy, grow = tall / 2, 1 + 0.7 / reach
+  local function vertex(i, j)
+    local x, y, z, p = unpack(points[i][j % steps])
+    verts[#verts + 1] = { x, y, z, (8 + x * scale) / 16, (8 - (p - mid) * scale) / 16,
+      0.68 + y * 0.025 - x * 0.018 + z * 0.01 }
+    hull[#hull + 1] = { x * grow, math.max(0, cy + (y - cy) * grow), z * grow,
+      7.5 / 16, 14.5 / 16, 1 }
   end
   for i = 1, #rings - 1 do
     for j = 0, steps - 1 do
@@ -57,7 +78,9 @@ local function stone(rough)
       vertex(i + 1, j)
     end
   end
-  return Voxel3D.newMesh(verts, indices)
+  local mesh = Voxel3D.newMesh(verts, indices)
+  if mesh then V.require("FieldBall").setOutline(mesh, Voxel3D.newMesh(hull, indices)) end
+  return mesh
 end
 
 -- gfx/sprites.asm:100-101

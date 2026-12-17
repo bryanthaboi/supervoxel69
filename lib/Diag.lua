@@ -209,16 +209,16 @@ function Diag.drawNotice()
   noticeLeft = noticeLeft - 1
   local g = love and love.graphics
   if not (g and g.print) then return end
-  g.push("all")
-  g.origin()
-  local font = g.getFont and g.getFont()
-  local w = (font and font:getWidth(text) or #text * 7) + 12
-  local h = (font and font:getHeight() or 14) + 8
-  g.setColor(0, 0, 0, 0.75)
-  g.rectangle("fill", 4, 4, w, h)
-  g.setColor(1, 1, 1, 1)
-  g.print(text, 10, 8)
-  g.pop()
+  V.require("StackGuard").fenced(function()
+    g.origin()
+    local font = g.getFont and g.getFont()
+    local w = (font and font:getWidth(text) or #text * 7) + 12
+    local h = (font and font:getHeight() or 14) + 8
+    g.setColor(0, 0, 0, 0.75)
+    g.rectangle("fill", 4, 4, w, h)
+    g.setColor(1, 1, 1, 1)
+    g.print(text, 10, 8)
+  end)
 end
 
 function Diag._reset()

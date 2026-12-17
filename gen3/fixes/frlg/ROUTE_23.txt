@@ -1,1 +1,10 @@
 level 2,78-21,117 1
+role 2,78-2,82 wall
+role 2,90-2,102 wall
+role 2,108-2,111 wall
+role 21,79-21,82 wall
+role 21,90-21,111 wall
+role 6,153 cliff
+role 10,153-13,153 cliff
+role 21,153 cliff
+role 4,153-5,153 shelf

@@ -1,1 +1,11 @@
 level 68,0-71,7 1
+role 7,7 cliff
+role 34,8 cliff
+role 46,8 cliff
+role 33,9 cliff
+role 47,9 cliff
+role 1,12-3,12 cliff
+role 7,12 cliff
+role 68,12-71,12 cliff
+role 4,12-6,12 shelf
+role 19,13 cliff

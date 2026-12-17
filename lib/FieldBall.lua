@@ -8,6 +8,10 @@ function Ball.outline(mesh)
   return outlines[mesh]
 end
 
+function Ball.setOutline(mesh, hull)
+  outlines[mesh] = hull
+end
+
 -- gfx/sprites.asm:90
 function Ball.matches(def)
   return type(def.image) == "string" and def.image:match("/poke_ball%.png$") ~= nil

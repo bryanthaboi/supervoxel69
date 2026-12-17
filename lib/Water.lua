@@ -195,10 +195,22 @@ uniform vec2 atlasSize;
 uniform Image paletteLut;
 uniform float indexedMode;
 uniform float paletteWater;
+uniform float gradeAmt;
 
 vec3 waterColor(vec3 p) {
   if (indexedMode < 0.5) return p * dayTint;
   return Texel(paletteLut, (p.rg * vec2(3.0, 7.0) + 0.5) / vec2(4.0, 8.0)).rgb;
+}
+
+vec3 graded(vec3 c) {
+  if (gradeAmt == 0.0) return c;
+  float luma = dot(c, vec3(0.299, 0.587, 0.114));
+  return clamp(c + (c - vec3(luma)) * gradeAmt, 0.0, 1.0);
+}
+
+vec3 tileColor(vec3 p) {
+  if (indexedMode < 0.5) return graded(p) * dayTint;
+  return graded(waterColor(p));
 }
 uniform float fresnelFloor;
 uniform float fresnelCeil;
@@ -434,7 +446,7 @@ EFFECT_PREC vec4 effect(EFFECT_PREC vec4 color, Image tex, EFFECT_PREC vec2 tc,
 
   vec4 p = Texel(tex, waveUV(tc, col));
   if (p.a < 0.5) discard;
-  vec3 base = waterColor(p.rgb);
+  vec3 base = tileColor(p.rgb);
   if (paletteWater > 0.5) {
     if (borderMix.z > 0.0)
       base = mix(base, waterColor(Texel(borderTile, fract(sheet.xz * borderMix.xy)).rgb), borderMix.z);
@@ -611,6 +623,7 @@ function Water.begin(ctx, profile)
   u.vec2(sh, "shadePack", pack and 1 or 0, pack or 0)
   local tint = Voxel3D.tint
   if tint then u.v3(sh, "dayTint", tint) else u.vec3(sh, "dayTint", 1, 1, 1) end
+  u.num(sh, "gradeAmt", Voxel3D.grade and Voxel3D.grade - 1 or 0)
   local fog = Voxel3D.fog
   if fog then
     local c = fog.color

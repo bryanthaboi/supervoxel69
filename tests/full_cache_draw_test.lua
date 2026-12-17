@@ -81,5 +81,27 @@ check(bound == SCREEN, "a throwing cover does not leave the loading canvas bound
 check(#reports >= 1 and reports[1][1] == "cover", "the cover failure is reported to the diagnostics")
 check(notices == 10, "the diagnostics notice is drawn while the cover is down")
 
+local Diag = assert(loadfile(root .. "/lib/Diag.lua"))({
+  mod = {}, require = function(name) return assert(modules[name], name) end,
+})
+Diag.report("cover", "probe", false, true)
+check(Diag.notice() ~= nil, "a notified report raises the on-screen notice")
+local NOTICE_TARGET = { notice = true }
+stack, bound = {}, NOTICE_TARGET
+love.graphics.rectangle = function() end
+love.graphics.getFont = function() return nil end
+love.graphics.print = function() error("font missing") end
+local raised = 0
+for _ = 1, 10 do
+  local ok = pcall(Diag.drawNotice)
+  if not ok then raised = raised + 1 end
+end
+check(raised == 10, "a throwing notice still reports its error, got " .. raised)
+check(#stack == 0, "a throwing notice leaves the stack empty, got " .. #stack)
+check(bound == NOTICE_TARGET, "a throwing notice leaves the caller's target bound")
+love.graphics.print = function() end
+stack = {}
+check(pcall(Diag.drawNotice) and #stack == 0, "a clean notice pops what it pushed")
+
 print(("%d passed, %d failed (full cache draw)"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

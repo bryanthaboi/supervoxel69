@@ -419,8 +419,8 @@ function Snapshot.build(game, mapId, R, lazy)
     snap.water = Derive.dryWater(snap)
     for k, v in pairs(derived) do snap[k] = v end
     snap.deriveKey, snap.key, snap.derive = derived.key, key, blob == nil
-    if not Snapshot.rse() then snap.ladder = ladderMids(pair, MB, Interaction) end
   end
+  snap.ladder = ladderMids(pair, MB, Interaction)
   local signSig, seamSig = "", Snapshot.seams(snap, world, W, H)
   local modelSig = V.gen3("Models").prepare(snap, L, mapId)
   local hide = V.gen3("ModelTex").hideFor(snap.modelKey)

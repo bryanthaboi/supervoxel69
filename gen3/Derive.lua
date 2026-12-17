@@ -121,7 +121,7 @@ function Derive.roles(snap)
   local signCells = snap.signCells or {}
   local okp, Props = pcall(V.gen3, "Props")
   local S = snap.frlgProps and okp and type(Props) == "table" and Props.set and Props.set(snap.frlgProps) or nil
-  local woody = {}
+  local woody, fenceMid = {}, S and S.fences or {}
   if S then
     for _, k in ipairs({ "parts", "tips", "smalls" }) do
       for m in pairs(S[k] or {}) do woody[m] = true end
@@ -215,9 +215,9 @@ function Derive.roles(snap)
           end
         elseif (not off(x + 1, y) and not blocked(x + 1, y)) or (not off(x - 1, y) and not blocked(x - 1, y))
             or (not off(x, y + 1) and not blocked(x, y + 1)) or (not off(x, y - 1) and not blocked(x, y - 1)) then
-          role = R_CLIFF
+          role = fenceMid[m] and R_FENCE or R_CLIFF
         else
-          role = R_SHELF
+          role = fenceMid[m] and R_FENCE or R_SHELF
         end
       end
       roles[y * W + x] = role
@@ -1236,6 +1236,55 @@ local function calibrate(W, H, cell, T, bits)
   end
 end
 
+local LADDER_FACE, LADDER_RISE = { 24, 24, 16, 8, 0 }, 8
+
+-- src/metatile_behavior.c:186
+function Derive.ladderFaces(snap, cell, h, LW, F)
+  local ladder = snap.ladder
+  if not ladder then return end
+  local W, H, R, ww, mids, bits = snap.W, snap.H, snap.R, snap.w, snap.mids, snap.cellBits
+  local sides = snap.sides or {}
+  local function rock(x, y)
+    if y < 0 then return not sides.north end
+    if y >= H then return not sides.south end
+    if x < 0 then return not sides.west end
+    if x >= W then return not sides.east end
+    return floor(byte(bits, y * W + x + 1) / 16) ~= 0 and cell[y * W + x] == nil
+  end
+  for y = 1, H - 1 do
+    for x = 0, W - 1 do
+      local c, n = y * W + x, (y - 1) * W + x
+      local m = mids[(y + R) * ww + x + R]
+      if m and ladder[m] and cell[c] and floor(byte(bits, c + 1) / 16) == 0 and rock(x, y - 1)
+          and not (F.grid[n] or F.offset[n] or F.remove[n]) then
+        local f, p0 = cell[c] * LEVEL, (y - 1) * PER * LW + x * PER
+        local rise, sink = -huge, huge
+        for j = 0, PER do
+          for k = 0, PER do
+            local d = h[p0 + j * LW + k] - f
+            if d > rise then rise = d end
+            if d < sink then sink = d end
+          end
+        end
+        local face = rise >= LADDER_RISE
+        if face or sink > -LADDER_RISE then
+          for j = 0, PER do
+            for k = 0, PER do
+              local free = true
+              for cy = j == 0 and y - 2 or y - 1, j == PER and y or y - 1 do
+                for cx = k == 0 and x - 1 or x, k == PER and x + 1 or x do
+                  if not (cx == x and (cy == y - 1 or cy == y)) and not rock(cx, cy) then free = false end
+                end
+              end
+              if free then h[p0 + j * LW + k] = f + (face and LADDER_FACE[j + 1] or 0) end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
 function Derive.build(snap)
   local W, H = snap.W, snap.H
   if not (snap.cellBits and #snap.cellBits >= W * H and W < 256 and H < 256) then return nil end
@@ -1314,6 +1363,7 @@ function Derive.build(snap)
   local h, LW = Derive.lattice(snap, cell, mounds, pin, soft, yield)
   Derive.ledgeBerms(snap, roles, h, LW)
   for p, v in pairs(pin) do h[p] = v end
+  Derive.ladderFaces(snap, cell, h, LW, F)
   for i, o in pairs(F.offset) do
     local x, y = i % W, floor(i / W)
     for j = 0, PER do

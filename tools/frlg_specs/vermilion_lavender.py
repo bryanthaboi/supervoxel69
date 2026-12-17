@@ -245,17 +245,22 @@ def gym(name, layout, x, y, w, ground):
     return with_parts(kit.chamfered(spec), lambda: canopy("canopy", 41, 71, 72, 50, 64))
 
 
-def dock_canopy(name, rect, curbs=False):
-    spec = dict(name=name, layout=VERMILION, rect=rect, ground=[0x1c1, 0x2ec],
+def dock_canopy(name, rect, curbs=False, layout=VERMILION, cell_ground=None):
+    spec = dict(name=name, layout=layout, rect=rect, ground=[0x1c1, 0x2ec],
                 parts=lambda: canopy("canopy", 1, 47, 38.5, 12, 32, t=5, posts=[(2, 4, 46), (44, 46, 46)]),
                 exact=[(1, 12, 47, 32)], owned=own(3, 3))
     if curbs:
         spec["cell_ground"] = {(i, j): t for i, t in enumerate((0x1c0, 0x1c1, 0x1c2)) for j in range(3)}
+    if cell_ground:
+        spec["cell_ground"] = cell_ground
     return spec
 
 
 V_HARBOR = dock_canopy("vermilion_harbor_canopy", (22, 34, 3, 3))
 V_PIER = dock_canopy("vermilion_pier_canopy", (35, 21, 3, 3), curbs=True)
+S_ANNE_CANOPY = dock_canopy("ssanne_exterior_canopy", (31, 3, 3, 3), layout="LAYOUT_SSANNE_EXTERIOR",
+                            cell_ground={(i, j): (0x302, 0x1c1, 0x303)[i] if j == 0 else 0x1c1
+                                         for i in range(3) for j in range(3)})
 
 TOWN_SHOPS = [
     center("vermilion_pc", VERMILION, 13, 2, V_GROUND),
@@ -493,4 +498,4 @@ SHELL_ROOMS = [
 ]
 
 SPECS = [V_HOUSE1, V_HOUSE_N, V_HOUSE_NE, V_HOUSE2, V_FAN_CLUB, L_HOUSE, L_TOWER, GATE_UG, GATE_NS, GATE_EW, GATE_R11, GATE_R7, GATE_SAFFRON,
-         GATE_R12, FISHING_HOUSE, VOLUNTEER_ROOM, FAN_CLUB_ROOM, GYM_ROOM] + TOWER_ROOMS + TOWN_SHOPS + [V_HARBOR, V_PIER] + SHELL_ROOMS
+         GATE_R12, FISHING_HOUSE, VOLUNTEER_ROOM, FAN_CLUB_ROOM, GYM_ROOM] + TOWER_ROOMS + TOWN_SHOPS + [V_HARBOR, V_PIER, S_ANNE_CANOPY] + SHELL_ROOMS

@@ -193,6 +193,36 @@ check(e and near(e[1], 142.6 / 255) and near(e[2], 216.6 / 255) and near(e[3], 1
 
 check(#bodyModels > 0 and bodyModels[1] == false, "the unlifted root map draws without a model so the edge fade applies")
 
+local sent = {}
+local function record(_, name, a) sent[name] = a end
+local waterV3 = {
+  U = setmetatable({ num = record }, { __index = function() return noop end }),
+  edgeColor = { 0, 0, 0, 0 }, FACE_SHADE = { 1, 1, 1, 1, 1, 1 },
+}
+local waterLibs = {
+  Voxel3D = waterV3,
+  ModSetting = { new = function() return { get = function() return "full" end } end },
+  Sky = { MOON_CRATERS = {}, ramp = function() return nil end },
+  DayNight = {}, Mat4 = { identity = function() return {} end },
+  TerrainAtlas = { _animFrame = function() return 0 end },
+}
+local WV = { require = function(name) return waterLibs[name] end }
+love.graphics = love.graphics or {}
+love.graphics.newShader = function() return {} end
+love.graphics.setShader, love.graphics.setColor = noop, noop
+local Water = assert(loadfile(ROOT .. "/lib/Water.lua"))(WV)
+Water._androidOverride = false
+local src = Water._source(false, false, false)
+check(src:find("uniform float gradeAmt;", 1, true) ~= nil and src:find("vec3 base = tileColor(p.rgb);", 1, true) ~= nil
+  and src:find("return graded(p) * dayTint;", 1, true) ~= nil,
+  "the water shader grades its tile texels before the day tint, like the scene shader")
+waterV3.grade = 1.30
+Water.begin({ depth = {}, still = true }, nil)
+check(near(sent.gradeAmt, 0.30), ("water gets the scene's saturation grade (%s)"):format(tostring(sent.gradeAmt)))
+waterV3.grade = nil
+Water.begin({ depth = {}, still = true }, nil)
+check(sent.gradeAmt == 0, "water is ungraded when the scene has no grade")
+
 if failed > 0 then
   print(("gen3_border_void_test: %d failed"):format(failed))
   os.exit(1)

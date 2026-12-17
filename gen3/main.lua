@@ -84,6 +84,18 @@ local function drawFlash(FieldView, w, h)
   love.graphics.setColor(1, 1, 1, 1)
 end
 
+local function overlaySystems()
+  local live = package.loaded
+  local Itemfinder = live["src.core.game3.itemfinder"]
+  if Itemfinder and Itemfinder.sprites and #Itemfinder.sprites() > 0 then return true end
+  local Mirage = live["src.core.game3.mirage_tower"]
+  if Mirage and Mirage._crumbles then return true end
+  local Scene3 = live["src.core.game3.special_scene_rse"]
+  if Scene3 and Scene3._orb then return true end
+  local Orb = live["src.core.game3.rse.orb_effect_rs"]
+  return Orb ~= nil and Orb._state ~= nil and Orb._state.visible == true
+end
+
 local function overlayOn()
   local FE = loaded("src.core.game3.field_effects")
   if not (FE and FE.drawOverlay) then return nil end
@@ -92,7 +104,7 @@ local function overlayOn()
   local ShowMon = loaded("src.core.game3.field_move_show_mon")
   local showing = ShowMon and ShowMon.isActive and ShowMon.isActive()
   local anims = type(FE._anims) == "table" and #FE._anims > 0
-  return (healing or showing or anims) and FE or nil
+  return (healing or showing or anims or overlaySystems()) and FE or nil
 end
 
 local function flyOn()

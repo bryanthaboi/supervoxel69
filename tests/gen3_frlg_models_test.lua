@@ -267,7 +267,8 @@ local AREAS = {
   viridian_pewter = { "VIRIDIAN_CITY", "PEWTER_CITY", "ROUTE2", "ROUTE4", "ROUTE22", "ROUTE23", "INDIGO_PLATEAU_EXTERIOR" },
   cerulean = { "CERULEAN_CITY", "ROUTE5", "ROUTE10", "ROUTE25" },
   vermilion_lavender = { "VERMILION_CITY", "LAVENDER_TOWN", "ROUTE6", "ROUTE8", "ROUTE11", "ROUTE12",
-    "LAVENDER_TOWN_VOLUNTEER_POKEMON_HOUSE", "VERMILION_CITY_POKEMON_FAN_CLUB", "VERMILION_CITY_GYM", "POKEMON_TOWER_1F" },
+    "LAVENDER_TOWN_VOLUNTEER_POKEMON_HOUSE", "VERMILION_CITY_POKEMON_FAN_CLUB", "VERMILION_CITY_GYM", "POKEMON_TOWER_1F",
+    "SSANNE_EXTERIOR" },
   celadon_saffron = { "CELADON_CITY", "SAFFRON_CITY", "ROUTE16", "SILPH_CO_1F", "SILPH_CO_11F",
     "CELADON_CITY_DEPARTMENT_STORE_1F", "CELADON_CITY_DEPARTMENT_STORE_ELEVATOR", "CELADON_CITY_GAME_CORNER",
     "CELADON_CITY_GAME_CORNER_PRIZE_ROOM", "CELADON_CITY_GYM", "SAFFRON_CITY_GYM", "SAFFRON_CITY_DOJO",
@@ -326,6 +327,17 @@ for _, p in ipairs(verm and verm.places or {}) do
   if p.x == 35 and p.y == 21 and p.model.top * 16 >= 20 then pierRoof = true end
 end
 check(pierRoof, "Vermilion pier canopy roof stands above the player's waist")
+check(placedAt("LAYOUT_SSANNE_EXTERIOR", 31, 3, 3) and Models.cellAt(byName.LAYOUT_SSANNE_EXTERIOR, 32, 4),
+  "S.S. Anne gangway canopy stands as a model")
+local anne = byName.LAYOUT_SSANNE_EXTERIOR and Models.parse(Models.blob(byName.LAYOUT_SSANNE_EXTERIOR))
+local anneTop, pierTop
+for _, p in ipairs(anne and anne.places or {}) do
+  if p.x == 31 and p.y == 3 then anneTop = p.model.top end
+end
+for _, p in ipairs(verm and verm.places or {}) do
+  if p.x == 35 and p.y == 21 then pierTop = p.model.top end
+end
+check(anneTop ~= nil and anneTop == pierTop, "S.S. Anne canopy stands as high as the pier canopy")
 
 local lav = Models.parse(Models.blob(byName.LAYOUT_LAVENDER_TOWN))
 local tower

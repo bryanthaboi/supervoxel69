@@ -6,3 +6,11 @@ role 29,30 floor
 role 32,30 floor
 role 35,30 floor
 role 38,30 floor
+role 29,0-29,4 shelf
+role 32,0-32,4 shelf
+role 36,0-36,4 shelf
+role 39,0-39,4 shelf
+role 29,5 cliff
+role 32,5 cliff
+role 36,5 cliff
+role 39,5 cliff
