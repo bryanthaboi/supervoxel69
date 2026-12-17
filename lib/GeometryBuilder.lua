@@ -348,6 +348,7 @@ function GeometryBuilder.emit(map, bodyOnly, masks, sink, waterSink, border)
         if ringOnly and k ~= GridKey.of(tx, ty) then run = nil end
         local h = run and run.h or s.h
         local x0, z0 = tx * 8, ty * 8
+        if s.class == "building" and S.ground[k] then topQuad(x0, z0, 0, S.ground[k], 1) end
 
         if run and run.rise > 0 then
           local mid = run.extent / 2

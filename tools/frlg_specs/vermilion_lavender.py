@@ -1,7 +1,7 @@
 """Vermilion City, Lavender Town and Routes 6, 8, 11 and 12: houses, gates and the Pokemon Tower."""
 
 import _kit as kit
-from voxel_building import Band, LayoutArt, Prism, Proj, Strip, Tile
+from voxel_building import Band, LayoutArt, Prism, Proj, ProjDome, ProjLathe, Strip, Tile
 from voxel_building_specs_hoenn import own_shell, piece, plain_room, room_shell
 
 VERMILION = "LAYOUT_VERMILION_CITY"
@@ -73,14 +73,17 @@ L_HOUSE = kit.building(
 
 def tower_parts():
     return [
-        kit.Bevel("base", [(0, 112), (112, 112), (112, 41), (104, 33), (8, 33), (0, 41)], 0, 31, (4, 36, 111)),
-        kit.Bevel("tower", [(21, 101), (90, 101), (104, 87), (104, 40), (7, 40), (7, 87)], 31, 101,
-                  (22, 28, 69), top=Tile(30, 64, 80, 68)),
+        kit.Bevel("base", [(0, 240), (112, 240), (112, 169), (104, 161), (8, 161), (0, 169)], 0, 31,
+                  (4, 36, 239)),
+        kit.Bevel("tower", [(21, 229), (90, 229), (104, 215), (104, 175), (90, 161), (21, 161), (7, 175),
+                            (7, 215)], 31, 144, (22, 28, 197)),
+        ProjDome("dome", 56, 196, 39, 30, 32, y0=144, seg=16, rings=4),
+        ProjLathe("spire", 56, 196, [(174, 8), (180, 8), (180, 2), (196, 2), (198, 0)], seg=8),
     ]
 
 
-L_TOWER = dict(name="lavender_pokemon_tower", layout=LAVENDER, rect=(15, 0, 7, 7), ground=L_GROUND,
-               parts=tower_parts, exact=[(0, 81, 112, 112), (8, 8, 104, 81), (20, 0, 92, 8)])
+L_TOWER = dict(name="lavender_pokemon_tower", layout=LAVENDER, rect=(15, -8, 7, 15), ground=L_GROUND,
+               across="LAYOUT_ROUTE10", parts=tower_parts, exact=[(0, 209, 112, 240), (8, 92, 104, 209)])
 
 GATE_GROUND = [0x001, 0x008, 0x009, 0x010, 0x011]
 
@@ -242,9 +245,17 @@ def gym(name, layout, x, y, w, ground):
     return with_parts(kit.chamfered(spec), lambda: canopy("canopy", 41, 71, 72, 50, 64))
 
 
-V_HARBOR = dict(name="vermilion_harbor_canopy", layout=VERMILION, rect=(22, 34, 3, 3), ground=[0x1c1, 0x2ec],
+def dock_canopy(name, rect, curbs=False):
+    spec = dict(name=name, layout=VERMILION, rect=rect, ground=[0x1c1, 0x2ec],
                 parts=lambda: canopy("canopy", 1, 47, 38.5, 12, 32, t=5, posts=[(2, 4, 46), (44, 46, 46)]),
                 exact=[(1, 12, 47, 32)], owned=own(3, 3))
+    if curbs:
+        spec["cell_ground"] = {(i, j): t for i, t in enumerate((0x1c0, 0x1c1, 0x1c2)) for j in range(3)}
+    return spec
+
+
+V_HARBOR = dock_canopy("vermilion_harbor_canopy", (22, 34, 3, 3))
+V_PIER = dock_canopy("vermilion_pier_canopy", (35, 21, 3, 3), curbs=True)
 
 TOWN_SHOPS = [
     center("vermilion_pc", VERMILION, 13, 2, V_GROUND),
@@ -482,4 +493,4 @@ SHELL_ROOMS = [
 ]
 
 SPECS = [V_HOUSE1, V_HOUSE_N, V_HOUSE_NE, V_HOUSE2, V_FAN_CLUB, L_HOUSE, L_TOWER, GATE_UG, GATE_NS, GATE_EW, GATE_R11, GATE_R7, GATE_SAFFRON,
-         GATE_R12, FISHING_HOUSE, VOLUNTEER_ROOM, FAN_CLUB_ROOM, GYM_ROOM] + TOWER_ROOMS + TOWN_SHOPS + [V_HARBOR] + SHELL_ROOMS
+         GATE_R12, FISHING_HOUSE, VOLUNTEER_ROOM, FAN_CLUB_ROOM, GYM_ROOM] + TOWER_ROOMS + TOWN_SHOPS + [V_HARBOR, V_PIER] + SHELL_ROOMS

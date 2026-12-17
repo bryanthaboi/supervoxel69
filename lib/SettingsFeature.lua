@@ -32,6 +32,15 @@ local function rowKey(row)
   return row.id or row.key
 end
 
+local function gen3Pages()
+  gbaStack = gbaStack or require("src.ui.game3.stack")
+  local layer = gbaStack.top()
+  local menu = layer and layer.id == "option" and layer.mod
+  if type(menu) ~= "table" then return nil end
+  local pages = type(menu._st) == "table" and menu._st.pages or menu._pages
+  return type(pages) == "table" and pages or nil
+end
+
 function SettingsFeature.new(ctx)
   local settings = {
     { ctx.QualityMode.renderSetting,
@@ -75,6 +84,46 @@ function SettingsFeature.new(ctx)
     local zoom = ctx.source and ctx.source.zoomRow and ctx.source.zoomRow()
     if zoom then rows[#rows + 1] = zoom end
     return rows
+  end
+
+  local function gen3Row(row, refill)
+    local out = { id = row.id, label = row.label }
+    if row.value then
+      out.value = function(c) return row.value(c and c.game) end
+    end
+    if row.step then
+      out.step = function(c, dir)
+        local changed = row.step(c and c.game, dir)
+        refill()
+        return changed
+      end
+    end
+    if row.activate then
+      out.activate = function(c)
+        row.activate(c and c.game)
+        refill()
+      end
+    end
+    return out
+  end
+
+  function feature.openGen3(game)
+    local pages = gen3Pages()
+    if not pages then return false end
+    local page = { title = "VOXEL SETTINGS", rows = {}, index = 1, scroll = 0 }
+    local function refill()
+      local keep = rowKey(page.rows[page.index])
+      for i = #page.rows, 1, -1 do page.rows[i] = nil end
+      for _, row in ipairs(feature.rows(game)) do
+        page.rows[#page.rows + 1] = gen3Row(row, refill)
+      end
+      for i, row in ipairs(page.rows) do
+        if keep and row.id == keep then page.index = i break end
+      end
+    end
+    refill()
+    pages[#pages + 1] = page
+    return true
   end
 
   function feature.pinEngineFx(game)
@@ -127,12 +176,14 @@ function SettingsFeature.new(ctx)
         id = "supervoxel69:settings", label = "VOXEL SETTINGS",
         value = function() return "OPEN" end,
         activate = function(g)
+          if V.generation == 3 then return feature.openGen3(g) end
           require("src.ui.Screens").push(g, "SuperVoxelSettings")
         end,
       }
       return out
     end)
 
+    if V.generation == 3 then return end
     ctx.mod.content.screens:register("SuperVoxelSettings", {
       isModOptions = true,
       new = function(game)

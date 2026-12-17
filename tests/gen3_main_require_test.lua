@@ -16,6 +16,7 @@ local engine = {
   ["src.core.game3.field_view"] = { flashRadius = function() return nil end, flashSpansFor = function() end },
   ["src.core.game3.field_effects"] = { drawOverlay = function() end, _anims = {} },
   ["src.core.game3.pokecenter_heal"] = { isActive = function() return false end },
+  ["src.core.game3.field_move_show_mon"] = { isActive = function() return false end },
   ["src.core.game3.field_weather"] = { draw = function() end, getWeather = function() return 0 end },
 }
 local calls = 0
@@ -32,6 +33,7 @@ local V = {
   require = function(name)
     if name == "RuntimeHooks" then return { liveGame = function() return nil end } end
     if name == "ChunkMesher" then return { borderRadius = function() return 4 end } end
+    if name == "StackGuard" then return assert(loadfile(ROOT .. "/lib/StackGuard.lua"))() end
     error("unexpected require " .. name)
   end,
   gen3 = function(name)
@@ -60,6 +62,37 @@ end
 check(sameCamera, "state reuses one camera table and keeps it current")
 check(passed, "present passes the canvas through with nothing active")
 check(calls <= 6, ("100 state and present frames resolve engine modules once each (%d require calls)"):format(calls))
+
+local translates, overlayAt, birds, riders = {}, nil, 0, 0
+local function newCanvas(w, h)
+  return { getWidth = function() return w end, getHeight = function() return h end, release = function() end }
+end
+local noop = function() end
+love = { graphics = setmetatable({
+  newCanvas = newCanvas,
+  getCanvas = function() return nil end,
+  translate = function(x, y) translates[#translates + 1] = { x, y } end,
+}, { __index = function() return noop end }) }
+local FE = engine["src.core.game3.field_effects"]
+FE.drawOverlay = function() overlayAt = translates[#translates] end
+FE.flyActive = function() return false end
+FE.drawFlyBird = function() birds = birds + 1 end
+local showing = true
+engine["src.core.game3.field_move_show_mon"].isActive = function() return showing end
+engine["src.core.game3.display"] = { W = 240, H = 160 }
+engine["src.core.game3.player"] = { flyRide = true, px = 0, py = 0, isVisible = function() return true end }
+engine["src.core.game3.ow_sprites"] = { draw = function() riders = riders + 1 end,
+  playerGraphicsId = function() return 1 end }
+ctx.vw, ctx.vh = 320, 240
+local out = Source.present(canvas, ctx)
+check(out ~= canvas and overlayAt ~= nil, "the field move cut-in draws over the 3D view with no other effect running")
+check(overlayAt and overlayAt[1] == 40 and overlayAt[2] == 40, "the cut-in is centred on a 320x240 view")
+showing = false
+FE.flyActive = function() return true end
+overlayAt = nil
+out = Source.present(canvas, ctx)
+check(out ~= canvas and birds == 1 and riders == 1, "the Fly bird and its rider draw over the 3D view")
+check(overlayAt == nil, "no cut-in once it ends")
 
 _G.require = realRequire
 

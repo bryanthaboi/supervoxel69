@@ -262,6 +262,8 @@ local function walkSync(dirs)
   return #parts > 0 and md5(table.concat(parts, "|")) or false
 end
 
+local hashThreads = {}
+
 local function startThread(id, dirs)
   local okT, api = pcall(function() return love and love.thread end)
   local path = V.mod and V.mod.path
@@ -281,7 +283,24 @@ local function startThread(id, dirs)
   local list = {}
   for i, d in ipairs(dirs) do list[i] = d end
   if not pcall(thread.start, thread, path, list, name) then return nil end
+  hashThreads[#hashThreads + 1] = thread
+  if not hashThreads.registered then
+    hashThreads.registered = true
+    local okL, Lifecycle = pcall(require, "src.core.SessionLifecycle")
+    if okL and type(Lifecycle) == "table" and Lifecycle.registerProcessShutdown then
+      Lifecycle.registerProcessShutdown(MeshCache.joinThreads)
+    end
+  end
   return { thread = thread, ch = ch, at = clock() }
+end
+
+function MeshCache.joinThreads()
+  for i = #hashThreads, 1, -1 do
+    local thread = hashThreads[i]
+    local ok, live = pcall(thread.isRunning, thread)
+    if ok and live then pcall(thread.wait, thread) end
+    hashThreads[i] = nil
+  end
 end
 
 local gbOnly = {
@@ -315,7 +334,7 @@ local function fullRevision(dirs)
       local s = cmd.snapshot
       return md5(canonical({ s.hash, s.pair, s.midToSlot, s.cols, s.atlasW, s.atlasH,
         s.water, s.counter, s.furniture, s.treeTier, s.rse, cmd.faceShade, cmd.paged,
-        s.indoor and deps.catalog }))
+        s.indoor and deps.catalog, s.ladder }))
     end
   else
     local heights = V.data("voxel_heights")

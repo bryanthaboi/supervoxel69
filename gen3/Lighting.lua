@@ -62,6 +62,10 @@ function Lighting.begin(B, snap, sinks)
   local DRAWN = snap.rse == true and AMB or Lighting.DRAWN
   local nameOf = {}
   for k, s in pairs(sinks) do nameOf[s] = k end
+  if B and sinks.vox then
+    B.patchSink = { pushRaw = sinks.vox.pushRaw }
+    nameOf[B.patchSink] = "body"
+  end
   local sinkList, sinkId = {}, {}
   local Q, nq = {}, 0
   local L = { stats = { quads = 0, rays = 0, steps = 0 } }

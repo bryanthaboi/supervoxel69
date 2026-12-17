@@ -89,6 +89,13 @@ function WorkerPool.start()
     return false
   end
   state.started = true
+  if not state.registered then
+    state.registered = true
+    local ok, Lifecycle = pcall(require, "src.core.SessionLifecycle")
+    if ok and type(Lifecycle) == "table" and Lifecycle.registerProcessShutdown then
+      Lifecycle.registerProcessShutdown(WorkerPool.shutdown)
+    end
+  end
   return true
 end
 
@@ -202,11 +209,42 @@ function WorkerPool.heapKB()
   return total, state.heaps
 end
 
+WorkerPool.SHUTDOWN_WAIT = 3
+
+local function running(threads)
+  local n = 0
+  for _, t in ipairs(threads) do
+    local ok, live = pcall(t.isRunning, t)
+    if ok and live then n = n + 1 end
+  end
+  return n
+end
+
 function WorkerPool.shutdown()
+  local threads = state.threads
+  local cancel = channel(CANCEL_CH)
+  if cancel then
+    local all, any = {}, false
+    for gen in pairs(state.inFlight) do
+      all[gen] = true
+      any = true
+    end
+    cancel:clear()
+    if any then cancel:push(all) end
+  end
   local ch = channel(CMD_CH)
   if ch then
     ch:clear()
-    for _ = 1, #state.threads do ch:push({ cmd = "quit" }) end
+    local timer = love and love.timer
+    local deadline = (timer and timer.getTime and timer.getTime() or 0) + WorkerPool.SHUTDOWN_WAIT
+    local n = running(threads)
+    while n > 0 do
+      for _ = ch:getCount() + 1, n do ch:push({ cmd = "quit" }) end
+      if not (timer and timer.getTime and timer.sleep) or timer.getTime() >= deadline then break end
+      timer.sleep(0.01)
+      n = running(threads)
+    end
+    ch:clear()
   end
   state.threads = {}
   state.started = false
@@ -214,7 +252,6 @@ function WorkerPool.shutdown()
   state.cancels = {}
   local out = channel(OUT_CH)
   if out then out:clear() end
-  local cancel = channel(CANCEL_CH)
   if cancel then cancel:clear() end
 end
 

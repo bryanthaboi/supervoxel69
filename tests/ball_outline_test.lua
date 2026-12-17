@@ -22,6 +22,7 @@ local g = setmetatable({
 love = { graphics = g }
 local libs = {
   Mat4 = dofile(root .. "/lib/Mat4.lua"),
+  StackGuard = dofile(root .. "/lib/StackGuard.lua"),
   VoxelState = { angle = 0.6, FOCAL = 1 },
   PixelCanvas = { new = function() return true, canvas() end },
   Water = { enabled = noop }, GlassMask = { blank = noop }, Sky = {}, DayNight = {},

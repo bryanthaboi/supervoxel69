@@ -153,6 +153,18 @@ local function counterMids(pair, MB, Interaction)
   return out, n
 end
 
+-- src/metatile_behavior.c:186, include/global.fieldmap.h:18
+local function ladderMids(pair, MB, Interaction)
+  local behaviors = Interaction.behaviors[pair]
+  local out = {}
+  if not behaviors then return out end
+  local layers = assert(Interaction.layers and Interaction.layers[pair], "no metatile layer types for " .. tostring(pair))
+  for mid, beh in pairs(behaviors) do
+    if MB.nameOf(beh) == "LADDER" and layers[mid] == 1 then out[mid] = true end
+  end
+  return out
+end
+
 -- 3ds_port/src/voxel/voxel_world.c:989
 local FURNITURE = { PC = true, SECRET_BASE_PC = true, PLAYER_ROOM_PC_ON = true, SECRET_BASE_REGISTER_PC = true,
   TELEVISION = true, CABLE_BOX_RESULTS_1 = true }
@@ -350,7 +362,8 @@ function Snapshot.build(game, mapId, R, lazy)
   local indoor = Snapshot.indoor(def)
   local outdoor = Snapshot.outdoor(def)
   local W, H = L.trueWidth or L.width, L.trueHeight or L.height
-  if indoor then R = 1 end
+  local open = not indoor or Snapshot.openBorder(def, ts)
+  if not open then R = 1 end
   local w, h = W + 2 * R, H + 2 * R
   local world = indoor and {} or Snapshot.world(game, mapId, R)
   local rects = {}
@@ -376,7 +389,7 @@ function Snapshot.build(game, mapId, R, lazy)
       local m = -1
       if inside then
         m = L:cellAt(cx, cy).mid
-      elseif not indoor and fill ~= false and not covered(cx, cy) then
+      elseif open and fill ~= false and not covered(cx, cy) then
         m = fill and fill.mids[cy % fill.h * fill.w + cx % fill.w + 1] or L:midAt(cx, cy)
         ring[k] = true
       end
@@ -406,6 +419,7 @@ function Snapshot.build(game, mapId, R, lazy)
     snap.water = Derive.dryWater(snap)
     for k, v in pairs(derived) do snap[k] = v end
     snap.deriveKey, snap.key, snap.derive = derived.key, key, blob == nil
+    if not Snapshot.rse() then snap.ladder = ladderMids(pair, MB, Interaction) end
   end
   local signSig, seamSig = "", Snapshot.seams(snap, world, W, H)
   local modelSig = V.gen3("Models").prepare(snap, L, mapId)
@@ -476,7 +490,6 @@ end
 
 function Snapshot.edgeColor(def, ts)
   if not (ts and ts.imageData and def and def.midLayout) then return nil end
-  if Snapshot.indoor(def) then return 0, 0, 0 end
   local L = def.midLayout
   local r, g, b, n = 0, 0, 0, 0
   local data = ts.imageData
@@ -496,6 +509,11 @@ function Snapshot.edgeColor(def, ts)
   end
   if n == 0 then return nil end
   return r / n, g / n, b / n
+end
+
+function Snapshot.openBorder(def, ts)
+  local r, g, b = Snapshot.edgeColor(def, ts)
+  return r ~= nil and r + g + b > 0
 end
 
 function Snapshot.palette(ts)

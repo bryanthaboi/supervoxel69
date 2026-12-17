@@ -354,10 +354,14 @@ function Trees.extras(snap, extras, extraOf)
   if not (clear or t.tuftArt) then return end
   local tm = t.tuftMids()
   for i in pairs(wanted) do
-    local c = clear
-    if t.tuftArt then c = Trees.tuftClear(snap, t.tuftArt(i)) end
+    local c, floorMid = clear, tm[i] == SHAPE and SHAPE_FLOOR or nil
+    if t.tuftArt then
+      local shape
+      shape, floorMid = t.tuftArt(i)
+      c = Trees.tuftClear(snap, shape, floorMid)
+    end
     if c and tm[i] and snap.midToSlot[tm[i]] then
-      extras[#extras + 1] = { kind = "tuft", mid = tm[i], clear = c }
+      extras[#extras + 1] = { kind = "tuft", mid = tm[i], clear = c, floor = floorMid }
       extraOf["tuft" .. i] = #extras
     end
   end

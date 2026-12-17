@@ -59,8 +59,8 @@ local gen3 = { Snapshot = Snapshot, E3ds = { LEAN = 0.75, seamStep = function() 
   Lighting = { pick = function() return 0 end }, Trees = { texture = function() return nil end } }
 local V = {}
 function V.require(name)
-  if name == "VoxelState" then
-    libs[name] = libs[name] or assert(loadfile(ROOT .. "/lib/VoxelState.lua"))()
+  if name == "VoxelState" or name == "StackGuard" then
+    libs[name] = libs[name] or assert(loadfile(ROOT .. "/lib/" .. name .. ".lua"))()
   end
   return libs[name] or stub
 end

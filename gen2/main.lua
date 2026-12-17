@@ -252,16 +252,14 @@ function Source.present(canvas, ctx, scaled)
     presentCanvas = G.newCanvas(w, h, { dpiscale = d })
   end
   local sx, sy = w / canvas:getWidth(), h / canvas:getHeight()
-  local previous = G.getCanvas()
-  G.push("all")
-  G.origin()
-  G.setCanvas(presentCanvas)
-  G.clear(0, 0, 0, 1)
-  G.setBlendMode("replace", "premultiplied")
-  G.setColor(1, 1, 1, 1)
-  G.draw(canvas, 0, 0, 0, sx, sy)
-  G.setCanvas(previous)
-  G.pop()
+  V.require("StackGuard").fenced(function()
+    G.origin()
+    G.setCanvas(presentCanvas)
+    G.clear(0, 0, 0, 1)
+    G.setBlendMode("replace", "premultiplied")
+    G.setColor(1, 1, 1, 1)
+    G.draw(canvas, 0, 0, 0, sx, sy)
+  end)
   return presentCanvas
 end
 
@@ -272,11 +270,14 @@ function Source.drawFx(ctx, project, scale)
   local bound = G.getCanvas()
   local height = bound and bound.getHeight and bound:getHeight()
   if not height then return ctx.drawFx(project, scale) end
+  local Guard = V.require("StackGuard")
+  local depth = Guard.depth()
   G.push()
   G.translate(0, height)
   G.scale(1, -1)
-  ctx.drawFx(project, scale)
-  G.pop()
+  local ok, err = pcall(ctx.drawFx, project, scale)
+  Guard.leave(depth)
+  if not ok then error(err, 0) end
 end
 
 local loadingUi = {}

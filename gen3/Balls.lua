@@ -52,21 +52,21 @@ function Balls.prepare(heal, snap)
     panel = screen(V.gen3("Snapshot").rse() and 24 or 32)
     small = Ball.sampled(2.55, 12, 3.5/32, 19.5/32, 20.5/32, 17.5/32)
   end
-  G.push("all")
-  G.setCanvas(canvas)
-  G.origin()
-  G.setScissor()
-  G.setShader()
-  G.setBlendMode("alpha")
-  G.clear(0, 0, 0, 0)
-  G.translate(-fx.monitorX, -fx.monitorY)
-  heal.drawMonitor()
-  if count > 0 then
+  V.require("StackGuard").fenced(function()
+    G.setCanvas(canvas)
     G.origin()
-    G.translate(-fx.balls[1].x, 16-fx.balls[1].y)
-    heal.drawBalls()
-  end
-  G.pop()
+    G.setScissor()
+    G.setShader()
+    G.setBlendMode("alpha")
+    G.clear(0, 0, 0, 0)
+    G.translate(-fx.monitorX, -fx.monitorY)
+    heal.drawMonitor()
+    if count > 0 then
+      G.origin()
+      G.translate(-fx.balls[1].x, 16-fx.balls[1].y)
+      heal.drawBalls()
+    end
+  end)
   return draw
 end
 

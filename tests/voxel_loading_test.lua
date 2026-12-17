@@ -116,6 +116,7 @@ local V = {
     if name == "VoxelState" then return Voxel end
     if name == "ChunkMesher" then return Mesher end
     if name == "WorkerPool" then return { constrained = function() return false end } end
+    if name == "StackGuard" then return assert(loadfile(root .. "/lib/StackGuard.lua"))() end
     error("unexpected require " .. name)
   end,
 }
@@ -234,6 +235,36 @@ assert(prints[2][1] == "ENTER RESUME" and prints[3][1] == "PAUSED")
 V.source = nil
 frame()
 assert(Loading.percent() >= 0)
+
+do
+  local g = love.graphics
+  local stack, bound = {}, outerCanvas
+  g.push = function(kind) stack[#stack + 1] = { all = kind == "all", canvas = bound } end
+  g.pop = function()
+    local top = assert(table.remove(stack), "pop with an empty stack")
+    if top.all then bound = top.canvas end
+  end
+  g.getStackDepth = function() return #stack end
+  g.getCanvas = function() return bound end
+  g.setCanvas = function(c) bound = c end
+  V.source = { loadingUi = ui }
+  local saved = { box = ui.box, print = ui.print, width = ui.width }
+  local function broken(name)
+    return function() error(name .. " failed") end
+  end
+  for _, name in ipairs({ "box", "print", "width" }) do
+    ui.box, ui.print, ui.width = saved.box, saved.print, saved.width
+    ui[name] = broken(name)
+    local ok = pcall(Loading.draw, 1920, 1080, ctx, false, { current = "FR_ROUTE_1", done = 1, total = 2 })
+    assert(not ok, name .. ": the cover error still reaches the caller")
+    assert(#stack == 0, name .. ": the cover left " .. #stack .. " stack levels pushed")
+    assert(bound == outerCanvas, name .. ": the cover left the loading canvas bound")
+  end
+  ui.box, ui.print, ui.width = saved.box, saved.print, saved.width
+  assert(Loading.draw(1920, 1080, ctx, false, { current = "FR_ROUTE_1", done = 1, total = 2 }))
+  assert(#stack == 0 and bound == outerCanvas, "a clean cover leaves the stack and canvas as it found them")
+  V.source = nil
+end
 
 Loading.invalidate()
 assert(released >= 3, "loading resources were not all released")

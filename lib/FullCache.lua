@@ -584,18 +584,29 @@ function full.toggle()
   if full.error then profile, full.error = nil, nil else full.paused = not full.paused end
 end
 
-function full.draw(game)
-  local g = love.graphics
-  g.push("all")
+local function coverScreen(g, game)
   g.origin()
   g.setShader()
   g.setScissor()
   local w, h = g.getDimensions()
   local ctx = { state = game.world or game.overworld }
   local screen = V.require("VoxelLoading").draw(w, h, ctx, false, full)
+  if not screen then return end
   g.setColor(1, 1, 1, 1)
   g.draw(screen, 0, 0)
-  g.pop()
+end
+
+function full.draw(game)
+  local g = love.graphics
+  local Guard = V.require("StackGuard")
+  local depth = Guard.depth()
+  g.push("all")
+  local ok, err = pcall(coverScreen, g, game)
+  Guard.leave(depth)
+  if ok then return end
+  local Diag = V.require("Diag")
+  Diag.report("cover", tostring(err), false, true)
+  Guard.call(Diag.drawNotice)
 end
 
 return full

@@ -78,15 +78,34 @@ local function boxOf(blob, P, snap, p, base)
   end
   return { x0 = (x0 / PQ + p.x) * 16, x1 = (x1 / PQ + p.x) * 16,
     y0 = (y0 / PQ + base + lift) * 16, y1 = (y1 / PQ + base + lift) * 16,
-    z0 = zOf(z0), z1 = zOf(z1), gx = p.x * 16, gz = zOf(0), frontZ = zOf(m.h * PQ), gw = m.w, gh = m.h, tops = tops }
+    z0 = zOf(z0), z1 = zOf(z1), gx = p.x * 16, gz = zOf(0), frontZ = zOf(m.h * PQ), gw = m.w, gh = m.h, tops = tops,
+    cy = p.y, zOf = zOf }
 end
+
+local function modelDoors(b, warps)
+  local list = {}
+  local cx, cy = b.gx / 16, b.cy
+  for _, w in ipairs(warps or {}) do
+    local wx, wy = tonumber(w.x), tonumber(w.y)
+    if wx and wy and wx >= cx and wx < cx + b.gw then
+      if wy == cy + b.gh - 1 then
+        Cutaway.addDoor(list, "front", wx * 16, b.frontZ)
+      elseif wy == cy - 1 or wy == cy then
+        Cutaway.addDoor(list, "rear", wx * 16, b.zOf((wy + 1 - cy) * PQ))
+      end
+    end
+  end
+  return list
+end
+
+Cutaway.DOOR_H = 24
 
 local cache = setmetatable({}, { __mode = "k" })
 
-function Cutaway.boxes(snap, P)
+function Cutaway.boxes(snap, P, warps)
   if not (snap and snap.models) then return nil end
   local hit = cache[snap]
-  if hit ~= nil then return hit or nil end
+  if hit ~= nil then return hit and Cutaway.attach(hit, warps, Cutaway.DOOR_H, modelDoors) or nil end
   local M = Models.parse(snap.models)
   local list = false
   if M and #M.places > 0 then
@@ -102,15 +121,15 @@ function Cutaway.boxes(snap, P)
     if #list == 0 then list = false end
   end
   cache[snap] = list
-  return list or nil
+  return list and Cutaway.attach(list, warps, Cutaway.DOOR_H, modelDoors) or nil
 end
 
-function Cutaway.update(list, dataOf, eye, px, py, pz, snapNow, dt)
+function Cutaway.update(list, dataOf, eye, px, py, pz, snapNow, dt, warpsOf)
   Cutaway.beginFrame()
   if not (list and eye) then return 0 end
   for k = 1, #list do
     local d = list[k]
-    local boxes = Cutaway.boxes(d.job.snap, dataOf(d.job))
+    local boxes = Cutaway.boxes(d.job.snap, dataOf(d.job), warpsOf and warpsOf(d.job))
     Cutaway.visit(boxes, d.ox or 0, d.oy or 0, d.oz or 0, eye, px, py, pz, snapNow, dt)
   end
   return Cutaway.count

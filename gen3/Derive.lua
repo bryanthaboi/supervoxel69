@@ -625,22 +625,35 @@ function Derive.awash(snap, mass, kind)
   return total > 0 and same > floor(total / 2)
 end
 
-function Derive.lattice(snap, cell, mounds, pin, soft)
+function Derive.lattice(snap, cell, mounds, pin, soft, yield)
   local W, H = snap.W, snap.H
   local LW, LH = W * PER + 1, H * PER + 1
-  local h, fixed = {}, {}
+  local h, fixed, land = {}, {}, {}
   for p = 0, LW * LH - 1 do h[p] = -1e9 end
-  for y = 0, H - 1 do
-    for x = 0, W - 1 do
-      local lv = cell[y * W + x]
-      if lv then
-        local v = lv * LEVEL
-        for j = 0, PER do
-          local row = (y * PER + j) * LW + x * PER
-          for i = 0, PER do
-            local p = row + i
-            if v > h[p] then h[p] = v end
-            fixed[p] = true
+  local sides = snap.sides or {}
+  local function seam(gi, gj)
+    return (gj == 0 and sides.north) or (gj == LH - 1 and sides.south)
+      or (gi == 0 and sides.west) or (gi == LW - 1 and sides.east)
+  end
+  for pass = 1, 2 do
+    for y = 0, H - 1 do
+      for x = 0, W - 1 do
+        local c = y * W + x
+        local lv = cell[c]
+        if lv and (pass == 2) == (yield ~= nil and yield[c] == true) then
+          local v = lv * LEVEL
+          for j = 0, PER do
+            local row = (y * PER + j) * LW + x * PER
+            for i = 0, PER do
+              local p = row + i
+              if pass == 1 then
+                if v > h[p] then h[p] = v end
+                land[p] = true
+              elseif v > h[p] and (not land[p] or seam(x * PER + i, y * PER + j)) then
+                h[p] = v
+              end
+              fixed[p] = true
+            end
           end
         end
       end
@@ -1253,7 +1266,11 @@ function Derive.build(snap)
     end
   end
   for i, v in pairs(F.raise) do if cell[i] then cell[i] = cell[i] + v end end
-  for i, v in pairs(F.level) do cell[i] = v end
+  local yield = {}
+  for i, v in pairs(F.level) do
+    cell[i] = v
+    if roles[i] == R_CLIFF or roles[i] == R_SHELF then yield[i] = true end
+  end
   local shore = Derive.shoreCells(snap, roles, cell, T, F)
   for c, d in pairs(shore) do
     local x, y, v = c % W, floor(c / W), cell[c] * LEVEL
@@ -1294,7 +1311,7 @@ function Derive.build(snap)
       end
     end
   end
-  local h, LW = Derive.lattice(snap, cell, mounds, pin, soft)
+  local h, LW = Derive.lattice(snap, cell, mounds, pin, soft, yield)
   Derive.ledgeBerms(snap, roles, h, LW)
   for p, v in pairs(pin) do h[p] = v end
   for i, o in pairs(F.offset) do

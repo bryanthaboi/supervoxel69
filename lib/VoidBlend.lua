@@ -22,26 +22,26 @@ local function bake(slot, image, over, cols, tiles, slots, w, h, size)
   end
   local iw, ih = image:getDimensions()
   quad = quad or g.newQuad(0, 0, size, size, iw, ih)
-  g.push("all")
-  g.origin()
-  g.setCanvas(slot.canvas)
-  g.setShader()
-  g.setScissor()
-  g.setDepthMode()
-  g.setColor(1, 1, 1, 1)
-  g.setBlendMode("alpha")
-  g.clear(0, 0, 0, 1)
-  for i = 0, w * h - 1 do
-    local tile = tiles[i + 1]
-    if slots then tile = slots[tile] end
-    if tile then
-      quad:setViewport(tile % cols * size, math.floor(tile / cols) * size, size, size, iw, ih)
-      local x, y = i % w * size, math.floor(i / w) * size
-      g.draw(image, quad, x, y)
-      if over then g.draw(over, quad, x, y) end
+  V.require("StackGuard").fenced(function()
+    g.origin()
+    g.setCanvas(slot.canvas)
+    g.setShader()
+    g.setScissor()
+    g.setDepthMode()
+    g.setColor(1, 1, 1, 1)
+    g.setBlendMode("alpha")
+    g.clear(0, 0, 0, 1)
+    for i = 0, w * h - 1 do
+      local tile = tiles[i + 1]
+      if slots then tile = slots[tile] end
+      if tile then
+        quad:setViewport(tile % cols * size, math.floor(tile / cols) * size, size, size, iw, ih)
+        local x, y = i % w * size, math.floor(i / w) * size
+        g.draw(image, quad, x, y)
+        if over then g.draw(over, quad, x, y) end
+      end
     end
-  end
-  g.pop()
+  end)
 end
 
 function Blend.update(state, atlas, r, g, b)

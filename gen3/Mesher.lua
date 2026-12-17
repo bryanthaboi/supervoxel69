@@ -349,6 +349,75 @@ function Mesher.build(snap, cmd, progress)
   end
   B.top = top
 
+  local ladders = snap.ladder
+  local function wallLadder(x, y)
+    if not (ladders and inMap(x, y) and inMap(x, y - 1)) then return nil end
+    local m = midAt(x, y)
+    if not (m and ladders[m]) then return nil end
+    local g = cell(x, y - 1)
+    if not g then return nil end
+    local here = cell(x, y)
+    local fl = here and here[1] or 0
+    if here then
+      for i = 2, 25 do if here[i] ~= fl then return nil end end
+    end
+    for r = 0, 20, 5 do
+      for i = 2, 5 do if g[r + i] ~= g[r + 1] then return nil end end
+    end
+    if g[21] ~= fl then return nil end
+    local j = 0
+    while j < 3 and g[(j + 1) * 5 + 1] == g[1] do j = j + 1 end
+    local rim = g[j * 5 + 1]
+    if rim - fl < 8 then return nil end
+    for r = j + 1, 3 do
+      if (g[r * 5 + 1] - fl) * (4 - j) ~= (rim - fl) * (4 - r) then return nil end
+    end
+    return g, j
+  end
+  local function ladderPanel(x, y, g, j)
+    local a0, b0, a1, b1 = metatileUV(midAt(x, y - 1))
+    local c0, d0, c1, d1 = metatileUV(midAt(x, y))
+    if not (a0 and c0) then return end
+    local yb, yt = g[21] / 16, g[j * 5 + 1] / 16
+    local zb, zt = y + yb + 1 / 64, y - 1 + j / N + yt + 1 / 64
+    local ym, zm = (yb + yt) / 2, (zb + zt) / 2
+    local slope, lift, shift, ref, up, sink = B.slope, B.lift, B.shift, B.leanRef, B.upright, B.sink
+    B.slope, B.lift, B.shift, B.leanRef, B.upright, B.sink = true, 0, 0, nil, false, sinks.body
+    quad(x, yt, zt, a0, b0, SHADE_TOP, x + 1, yt, zt, a1, b0, SHADE_TOP,
+         x + 1, ym, zm, a1, b1, SHADE_TOP, x, ym, zm, a0, b1, SHADE_TOP)
+    quad(x, ym, zm, c0, d0, SHADE_TOP, x + 1, ym, zm, c1, d0, SHADE_TOP,
+         x + 1, yb, zb, c1, d1, SHADE_TOP, x, yb, zb, c0, d1, SHADE_TOP)
+    B.slope, B.lift, B.shift, B.leanRef, B.upright, B.sink = slope, lift, shift, ref, up, sink
+  end
+  local function ladderFloor(x, y)
+    for _, o in ipairs({ { 0, 1 }, { -1, 0 }, { 1, 0 } }) do
+      local m = inMap(x + o[1], y + o[2]) and midAt(x + o[1], y + o[2])
+      if m and m >= 0 and not ladders[m] and metatileUV(m) then return m end
+    end
+    return nil
+  end
+  local function rockBeside(x, y, g)
+    for pass = 1, 2 do
+      for d = 1, 4 do
+        for s = -1, 1, 2 do
+          local nx = x + s * d
+          local ng = inMap(nx, y) and cell(nx, y)
+          if ng and not wallLadder(nx, y + 1) then
+            local same = pass == 2 and E3ds.isSlope(ng)
+            if pass == 1 then
+              same = true
+              for i = 1, 25 do if ng[i] ~= g[i] then same = false end end
+            end
+            local m = same and tileMid(nx, y)
+            if m and metatileUV(m) then return m end
+          end
+        end
+      end
+    end
+    if P.faceTile >= 0 and P.faceTile ~= E3ds.NO_FACE and metatileUV(P.faceTile) then return P.faceTile end
+    return nil
+  end
+
   -- 3ds_port/src/voxel/voxel_mesh_builder.c:623
   local function onFloor(g, i, j, fl)
     return g[j * 5 + i + 1] <= fl and g[j * 5 + i + 2] <= fl and g[(j + 1) * 5 + i + 1] <= fl
@@ -1030,6 +1099,11 @@ function Mesher.build(snap, cmd, progress)
   if rooms and rooms.panelEdges then edges, panelHeight = rooms.panelEdges(B) end
   local function tile(x, y)
     local u0, v0, u1, v1 = tileUV(x, y)
+    local lg, lj = wallLadder(x, y)
+    if lg then
+      u0, v0, u1, v1 = metatileUV(ladderFloor(x, y))
+      ladderPanel(x, y, lg, lj)
+    end
     local sea = seaLump(x, y)
     if sea then u0, v0, u1, v1 = metatileUV(sea) end
     if not u0 then return end
@@ -1261,6 +1335,14 @@ function Mesher.build(snap, cmd, progress)
           B.lift, B.shift = 0, 0
         end
         art = canopy
+      end
+      if not art and not sign and cut < 0 then
+        if wallLadder(x, y + 1) then art = rockBeside(x, y, g) end
+        local lg, lj = wallLadder(x, y)
+        if lg then
+          art = ladderFloor(x, y) or -1
+          ladderPanel(x, y, lg, lj)
+        end
       end
       local steps = false
       if cut < 0 and not art and not canopy and not opening and not ledgeRef then

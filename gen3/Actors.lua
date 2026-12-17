@@ -82,28 +82,68 @@ local function slotPoint(idx)
   return col * Actors.SLOT_W + Actors.FOOT_X, row * Actors.SLOT_H + Actors.FOOT_Y
 end
 
+local function claim(fx, fy)
+  if count >= Actors.COLS * Actors.ROWS then
+    if count < Actors.MAX then overflow = true end
+    return nil
+  end
+  count = count + 1
+  local rec = list[count] or {}
+  list[count] = rec
+  rec.wx, rec.wz = fx + camX, fy + camY
+  rec.kind, rec.elevation, rec.sx, rec.sz, rec.lay = nil, nil, nil, nil, nil
+  rec.surf, rec.rise, rec.dz = nil, nil, nil
+  return count
+end
+
 local function groundPoint(fx, fy)
   local key = math.floor(fx * 4 + 0.5) * 65536 + math.floor(fy * 4 + 0.5)
   local idx = byPos[key]
   if not idx then
-    if count >= Actors.COLS * Actors.ROWS then
-      if count < Actors.MAX then overflow = true end
-      return -1000, -1000, 1
-    end
-    count = count + 1
-    idx = count
-    local rec = list[idx] or {}
-    list[idx] = rec
-    rec.wx, rec.wz = fx + camX, fy + camY
-    rec.kind, rec.elevation, rec.sx, rec.sz, rec.lay = nil, nil, nil, nil, nil
+    idx = claim(fx, fy)
+    if not idx then return -1000, -1000, 1 end
     byPos[key] = idx
   end
   local sx, sy = slotPoint(idx)
   return sx, sy, 1
 end
 
+-- 3ds_port/src/voxel/voxel_entities.c:2743
+Actors.SURF_SEAT = 0.04 * 16
+-- 3ds_port/src/voxel/voxel_entities.c:3502
+Actors.SURF_NORTH = 8
+Actors.waveLift = 0
+
+local function captureSurf()
+  local FE = Actors.module("src.core.game3.field_effects")
+  local P = Actors.module("src.core.game3.player")
+  if not (FE and P and FE.surfBlobWorldPos and FE.drawSurfBlob) then return end
+  local bx, by = FE.surfBlobWorldPos()
+  if not (bx and by) then return end
+  local bob = FE.surfBlobY2 and FE.surfBlobY2() or 0
+  local fx, fy = bx + 16 - camX, by - bob + 32 - camY
+  local idx = claim(fx, fy)
+  if not idx then return end
+  local r = list[idx]
+  r.surf, r.elevation, r.rise = true, P.elevation, Actors.waveLift + (bob < 0 and -bob or 0)
+  r.sx, r.sz = bx + 16, by - bob + 16
+  local Bob = Actors.module("src.core.game3.surf_bob")
+  local step = FE._surfBob and Bob and Bob.animCmdIndex and Bob.animCmdIndex(FE._surfBob) or 0
+  local sx, sy = slotPoint(idx)
+  love.graphics.push()
+  love.graphics.translate(sx - fx, sy - fy - bob)
+  FE.drawSurfBlob(bx - camX, by - camY, P.facing, step)
+  love.graphics.pop()
+end
+
 local OPTS = { actorsOnly = true, billboard = true }
 local function noFlash() return nil end
+local FieldView, Tilt = nil, nil
+
+local function drawActors(game, vw, vh)
+  captureSurf()
+  FieldView.draw(game, vw, vh, OPTS)
+end
 
 local modules = {}
 function Actors.module(name)
@@ -169,14 +209,22 @@ end
 
 local function nearer(a, b) return a[1] < b[1] end
 
+local function playerYOffset(Player)
+  local yOff = Player.spriteYOffset or 0
+  if yOff == 0 and Player.jumpSpriteY then yOff = Player.jumpSpriteY() or 0 end
+  return yOff
+end
+
 local function identify()
   local Player = Actors.module("src.core.game3.player")
   local Objects = Actors.module("src.core.game3.objects")
   wantN = 0
+  local yOff = 0
   if Player then
+    yOff = playerYOffset(Player)
     local Ow = Actors.module("src.core.game3.ow_sprites")
     local gid = Ow and Ow.playerGraphicsId and liveGame and select(2, pcall(Ow.playerGraphicsId, liveGame))
-    add("player", (Player.px or 0) + (Player.spriteXOffset or 0), (Player.py or 0) + (Player.spriteYOffset or 0),
+    add("player", (Player.px or 0) + (Player.spriteXOffset or 0), (Player.py or 0) + yOff,
       Player.elevation, tonumber(gid), (Player.px or 0) + 8, (Player.py or 0) + 8)
   end
   if Objects and Objects.forDraw then
@@ -197,19 +245,23 @@ local function identify()
   for i = 1, count do
     local r = list[i]
     r.kind, r.lay, r.taken, r.pw, r.ph = nil, nil, nil, nil, nil
-    for k = 1, n do
-      local w = want[k]
-      local dx, dz = r.wx - w[2], r.wz - w[3]
-      local d = dx * dx + dz * dz
-      if d < 24 * 24 then
-        np = np + 1
-        local p = pairPool[np]
-        if not p then
-          p = {}
-          pairPool[np] = p
+    if r.surf then
+      r.kind, r.taken = "surf", true
+    else
+      for k = 1, n do
+        local w = want[k]
+        local dx, dz = r.wx - w[2], r.wz - w[3]
+        local d = dx * dx + dz * dz
+        if d < 24 * 24 then
+          np = np + 1
+          local p = pairPool[np]
+          if not p then
+            p = {}
+            pairPool[np] = p
+          end
+          p[1], p[2], p[3] = d + (w[1] == "player" and 0 or 0.5), i, k
+          pairList[np] = p
         end
-        p[1], p[2], p[3] = d + (w[1] == "player" and 0 or 0.5), i, k
-        pairList[np] = p
       end
     end
   end
@@ -221,6 +273,10 @@ local function identify()
     if not r.taken and not w.taken then
       r.taken, w.taken = true, true
       r.kind, r.elevation, r.sx, r.sz, r.pw, r.ph = w[1], w[4], w.sx, w.sz, w.pw, w.ph
+      if w[1] == "player" then
+        -- 3ds_port/src/voxel/voxel_entities.c:3320
+        r.rise, r.dz = (Player.surfing and Actors.waveLift + Actors.SURF_SEAT or 0) - yOff, -yOff
+      end
     end
   end
   local Collision = Actors.module("src.core.game3.collision")
@@ -355,7 +411,6 @@ function Actors.modelPush(snap, cx, cz, halfW)
   return push
 end
 
-local FieldView, Tilt = nil, nil
 local vessels, vesselCount = {}, 0
 local ow, spriteDraw, kinds
 local hoenn = { [88] = "launch", [140] = "tidal" }
@@ -412,7 +467,7 @@ function Actors.capture(game, vw, vh, cx, cy)
       kinds = V.gen3("Snapshot").rse() and hoenn or kanto
       ow.draw = captureSprite
     end
-    local ok, err = pcall(FieldView.draw, game, vw, vh, OPTS)
+    local ok, err = pcall(drawActors, game, vw, vh)
     if spriteDraw then ow.draw = spriteDraw end
     G.pop()
     Tilt.groundPoint, FieldView.flashRadius = savedPoint, savedFlash
@@ -449,7 +504,7 @@ function Actors.place(placeAt, snapAt)
     local e = r.elevation
     if placeAt then
       local halfW, height = nil, nil
-      if r.kind ~= "grass" and r.kind ~= "ball" then
+      if r.kind ~= "grass" and r.kind ~= "ball" and r.kind ~= "surf" then
         -- 3ds_port/src/voxel/voxel_entities.c:1819
         halfW = r.pw and r.pw / 32 or Actors.HALF_W
         height = r.ph and r.ph / 16 or Actors.CARD_HEIGHT
@@ -468,6 +523,12 @@ function Actors.place(placeAt, snapAt)
     if r.kind == "submarine" then
       r.lay, r.cy = 0, (r.wz - 16) / 16
       r.gy = r.gy + 1
+    elseif r.kind == "surf" then
+      r.lay, r.cy = 0, (r.wz - 16) / 16
+      r.gz = (r.gz or 0) - Actors.SURF_NORTH
+    elseif r.kind == "player" then
+      local Player = Actors.module("src.core.game3.player")
+      if Player and Player.flyRide then r.lay = false end
     elseif r.kind == "ball" then
       r.lay = false
       if snapAt then
@@ -488,6 +549,11 @@ function Actors.place(placeAt, snapAt)
       r.lay = Actors.grassLay(snap, lx, ly)
     end
   end
+  local blob = count > 0 and list[1].kind == "surf" and list[1]
+  if blob then
+    local _, rider = Actors.player()
+    if rider then blob.gz = (rider.gz or 0) - Actors.SURF_NORTH end
+  end
   if vesselCount > 0 then
     local _, player = Actors.player()
     V.require("Ships").place(vessels, player)
@@ -504,7 +570,7 @@ local function unchanged(a, eye)
   for i = 1, count do
     local r, s = list[i], sig[i]
     if s[1] ~= r.wx or s[2] ~= r.wz or s[3] ~= r.gy or s[4] ~= r.gz or s[5] ~= r.lay or s[6] ~= r.pw
-      or s[7] ~= r.ph or s[8] ~= r.cy then
+      or s[7] ~= r.ph or s[8] ~= r.cy or s[9] ~= r.rise or s[10] ~= r.dz then
       return false
     end
   end
@@ -526,6 +592,7 @@ local function remember(a, eye)
       sig[i] = s
     end
     s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8] = r.wx, r.wz, r.gy, r.gz, r.lay, r.pw, r.ph, r.cy
+    s[9], s[10] = r.rise, r.dz
   end
 end
 
@@ -570,7 +637,7 @@ function Actors.build()
     local col, row = s % Actors.COLS, math.floor(s / Actors.COLS)
     local u0, u1 = (col * SW) / TW, ((col + 1) * SW) / TW
     local v0, v1 = (row * SH) / TH, ((row + 1) * SH) / TH
-    local by, bz = r.gy, r.wz - 8 + (r.gz or r.gy)
+    local by, bz = r.gy + (r.rise or 0), r.wz + (r.dz or 0) - 8 + (r.gz or r.gy)
     local ty, tz = by + uy * up, bz + uz * up
     local dy, dz = by - uy * down, bz - uz * down
     if r.lay == false then
@@ -579,7 +646,7 @@ function Actors.build()
       -- 3ds_port/src/voxel/voxel_entities.c:1917
       local south, k = r.cy * 16 + 16, r.lay
       local back = 1 - k * (1 - V.gen3("E3ds").LEAN)
-      local lift = r.gy + Actors.DECAL_LIFT * 16
+      local lift = r.gy + (r.rise or 0) + Actors.DECAL_LIFT * 16
       local ht, hb = south - (r.wz - up), south - (r.wz + down)
       ty, tz = lift + ht * k, south + (r.gz or 0) - ht * back
       dy, dz = lift + hb * k, south + (r.gz or 0) - hb * back

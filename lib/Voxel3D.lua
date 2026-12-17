@@ -109,12 +109,30 @@ local SHADER = [[
   uniform float cutFacade;
   uniform vec4 footA;
   uniform vec4 footB;
+#ifdef VOXEL_DOORS
+  uniform vec4 cutDoorA;
+  uniform vec4 cutDoorB;
+  uniform vec3 cutDoorZ;
+#endif
 ]] .. DASH .. [[
 
   float footprint(vec4 box) {
     vec2 d = max(box.xy - vWorld.xz, vWorld.xz - box.zw);
     return 1.0 - smoothstep(0.35, 0.75, abs(max(d.x, d.y)));
   }
+#ifdef VOXEL_DOORS
+  float doorHole(vec2 d, float z, float base) {
+    return (d.y > d.x && vWorld.x >= d.x && vWorld.x <= d.y && vWorld.y <= base + cutDoorZ.z
+            && vWorld.z >= z - 3.0 && vWorld.z <= z + 0.5) ? 1.0 : 0.0;
+  }
+  float doorMat(vec2 d, float z) {
+    return (d.y > d.x && vWorld.x >= d.x && vWorld.x <= d.y
+            && vWorld.z >= z - 7.0 && vWorld.z <= z) ? 1.0 : 0.0;
+  }
+#else
+#define doorHole(d, z, base) 0.0
+#define doorMat(d, z) 0.0
+#endif
 #ifdef VOXEL_GRID
   uniform float gridDark;
   uniform float gridWidth;
@@ -162,9 +180,13 @@ local SHADER = [[
     if (cutOn > 0.5) {
       float back = vWorld.z - (vShade > cutFacade ? 0.26 : 0.0);
       if (vWorld.x >= cutA.x && vWorld.x <= cutA.z && back >= cutA.y && vWorld.z <= cutA.w
-          && vWorld.y > cutBase.x && vWorld.y <= cutTop.x) vCut = cutY.x;
+          && vWorld.y > cutBase.x && vWorld.y <= cutTop.x
+          && doorHole(cutDoorA.xy, footA.w, cutBase.x) + doorHole(cutDoorA.wz, footA.w, cutBase.x) < 0.5)
+        vCut = cutY.x;
       if (cutOn > 1.5 && vWorld.x >= cutB.x && vWorld.x <= cutB.z && back >= cutB.y && vWorld.z <= cutB.w
-          && vWorld.y > cutBase.y && vWorld.y <= cutTop.y) vCut = vCut > 0.0 ? min(vCut, cutY.y) : cutY.y;
+          && vWorld.y > cutBase.y && vWorld.y <= cutTop.y
+          && doorHole(cutDoorB.xy, footB.w, cutBase.y) + doorHole(cutDoorB.wz, footB.w, cutBase.y) < 0.5)
+        vCut = vCut > 0.0 ? min(vCut, cutY.y) : cutY.y;
     }
     if (cutGhost > 0.5) {
       if (vCut <= 0.0) discard;
@@ -216,16 +238,20 @@ local SHADER = [[
       float line = footprint(footA) * (1.0 - cutY.x);
       if (abs(cutOn) > 1.5) line = max(line, footprint(footB) * (1.0 - cutY.y));
       if (line > 0.0) rgb = mix(rgb, cutInk, line * stroke(sc));
+      float mat = doorMat(cutDoorA.zw, cutDoorZ.x) * (1.0 - cutY.x);
+      if (abs(cutOn) > 1.5) mat = max(mat, doorMat(cutDoorB.zw, cutDoorZ.y) * (1.0 - cutY.y));
+      if (mat > 0.0) rgb = mix(rgb, cutInk, 0.9 * mat / cutDash.z);
     }
     return vec4(rgb, 1.0) * color;
   }
 #endif
 ]]
 
-local function source(grid, bare, lite)
+local function source(grid, bare, lite, doorless)
   local head = ""
   if grid then head = head .. "#define VOXEL_GRID 1\n" end
   if lite then head = head .. "#define VOXEL_LITE 1\n" end
+  if not doorless then head = head .. "#define VOXEL_DOORS 1\n" end
   head = head .. (bare and "#define EFFECT_PREC\n"
                        or "#define EFFECT_PREC mediump\n")
   return head .. SHADER
@@ -251,6 +277,22 @@ local function newShader(src)
 end
 
 Voxel3D.newShader = newShader
+
+local shaderDoors = {}
+
+local function compileDoors(key, grid, bare, lite)
+  local sh, err = newShader(source(grid, bare, lite))
+  if sh then
+    shaderDoors[key] = true
+    return sh
+  end
+  local doorless, plainErr = newShader(source(grid, bare, lite, true))
+  if doorless then
+    shaderDoors[key] = "off: " .. tostring(err)
+    return doorless
+  end
+  return nil, tostring(err) .. " | without doors: " .. tostring(plainErr)
+end
 
 local uniformState = setmetatable({}, { __mode = "k" })
 
@@ -353,6 +395,9 @@ local shaderFallbackErrors = { [false] = nil, [true] = nil }
 local activeShader = nil
 local depthFailures = {}
 Voxel3D.beginFailure = nil
+local render = {}
+Voxel3D.render = render
+local highp = nil
 
 local slots = {}
 local canvas, canvasW, canvasH = nil, 0, 0
@@ -371,13 +416,20 @@ local function newDepth(w, h, readable)
   for _, format in ipairs(DEPTH_FORMATS) do
     local ok, made = pcall(love.graphics.newCanvas, w, h,
                            { format = format, readable = readable, dpiscale = 1 })
-    if ok and made then c = made break end
+    if ok and made then
+      c = made
+      render.depth = format
+      break
+    end
     depthFailures[#depthFailures + 1] = {
       format = format,
       error = ok and "newCanvas returned nil" or tostring(made),
     }
   end
-  if not c then return nil end
+  if not c then
+    render.depth = "implicit"
+    return nil
+  end
   if readable then
     pcall(c.setFilter, c, "nearest", "nearest")
     pcall(c.setWrap, c, "clamp", "clamp")
@@ -432,7 +484,7 @@ function Voxel3D.shader(grid)
       shaders[grid] = false
     else
       local function compile(bare)
-        return newShader(source(grid, bare))
+        return compileDoors(grid and "grid" or "plain", grid, bare)
       end
       local sh, err = compile(false)
       if sh then
@@ -459,9 +511,9 @@ Voxel3D.liteError = nil
 
 function Voxel3D.liteShader()
   if liteShader == nil then
-    local sh, first = newShader(source(false, false, true))
+    local sh, first = compileDoors("lite", false, false, true)
     local err
-    if not sh then sh, err = newShader(source(false, true, true)) end
+    if not sh then sh, err = compileDoors("lite", false, true, true) end
     if sh then
       liteShader = sh
     else
@@ -483,9 +535,23 @@ function Voxel3D.available()
   return ok
 end
 
+function Voxel3D.highpProbe()
+  local g = love and love.graphics
+  if highp == nil and g and g.newShader then
+    local ok, sh = pcall(g.newShader,
+      "#if defined(GL_ES) && !defined(GL_FRAGMENT_PRECISION_HIGH)\n#error no highp\n#endif\n"
+      .. "vec4 effect(vec4 c, Image t, vec2 u, vec2 s) { return c; }")
+    highp = ok
+    if ok and sh and sh.release then pcall(sh.release, sh) end
+  end
+  return highp
+end
+
 function Voxel3D.diagnostics()
   local g = love and love.graphics
   local out = {
+    render = render,
+    highp = Voxel3D.highpProbe(),
     available = false,
     reason = nil,
     shader = { plain = shaders[false] ~= false and shaders[false] ~= nil,
@@ -498,6 +564,7 @@ function Voxel3D.diagnostics()
     depth = { formats = DEPTH_FORMATS, failures = depthFailures },
     lastFailure = Voxel3D.beginFailure,
     liteShader = { error = Voxel3D.liteError, fellBack = liteShader == false },
+    doors = shaderDoors,
   }
   if not g then
     out.reason = "no graphics module"
@@ -891,6 +958,8 @@ function Voxel3D.beginScene(w, h, cx, cy, vw, vh, sky, slot)
     held.target = nil
     ok = pcall(love.graphics.setCanvas, depthTarget())
   end
+  render.canvas = w .. "x" .. h
+  if not held.depth then render.depth = "implicit" end
   if not ok then
     restoreCanvas(prevCanvas)
     prevCanvas = nil
@@ -960,7 +1029,8 @@ function Voxel3D.beginGhost(color, alpha)
   if activeShader then
     U.v3(activeShader, "ghostColor", color or Voxel3D.GHOST_COLOR)
     if ghostMask then U.tex(activeShader, "cutMask", ghostMask) end
-    U.num(activeShader, "ghost", ghostMask and 2 or cutCount > 0 and 3 or 1)
+    render.ghostMode = ghostMask and 2 or cutCount > 0 and 3 or 1
+    U.num(activeShader, "ghost", render.ghostMode)
   end
 end
 
@@ -1036,6 +1106,45 @@ function Voxel3D.endGhost()
 end
 
 local cutWidth, cutPitch, cutPhase, cutRange
+local doorBuf = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0 } }
+
+local function nearestDoor(doors, kind, px, skip)
+  local best, bestD
+  for i = 1, doors and #doors or 0 do
+    local d = doors[i]
+    if d.kind == kind and d ~= skip then
+      local dist = px and math.abs((d.x0 + d.x1) * 0.5 - px) or 0
+      if not best or dist < bestD then best, bestD = d, dist end
+    end
+  end
+  return best
+end
+
+function Voxel3D.doorPack(n, boxes, dst)
+  local z, k = dst[3], 0
+  z[1], z[2], z[3] = 0, 0, 0
+  for i = 1, 2 do
+    local v = dst[i]
+    v[1], v[2], v[3], v[4] = 0, 0, 0, 0
+    local s = i <= (n or 0) and boxes[i]
+    if s then
+      local ox, oz, px = s.ox or 0, s.oz or 0, boxes.px
+      local f = nearestDoor(s.doors, "front", px and px - ox)
+      local r = nearestDoor(s.doors, "rear", px and px - ox)
+      local f2 = not r and f and nearestDoor(s.doors, "front", px and px - ox, f)
+      if f then
+        v[1], v[2], k = f.x0 + ox, f.x1 + ox, k + 1
+      end
+      if r then
+        v[3], v[4], z[i], k = r.x0 + ox + 2, r.x1 + ox - 2, r.z + oz, k + 1
+      elseif f2 then
+        v[3], v[4], k = f2.x1 + ox, f2.x0 + ox, k + 1
+      end
+      if f or r then z[3] = s.doorH or 16 end
+    end
+  end
+  return k
+end
 
 function Voxel3D.cutStyle(scale, seconds)
   local width = math.max(1, math.min(3, math.floor(scale * 0.5 + 0.5))) + 1
@@ -1045,6 +1154,7 @@ end
 function Voxel3D.setCut(n, boxes, facade)
   ghostMask = nil
   cutCount = 0
+  render.cutDoors = 0
   if not (active and activeShader) or not n or n <= 0 then return end
   local sh = activeShader
   local a = boxes[1]
@@ -1060,6 +1170,11 @@ function Voxel3D.setCut(n, boxes, facade)
   U.vec3(sh, "cutDash", 1 / cutPitch, cutPhase, cutRange)
   U.vec4(sh, "footA", a.left or a.x0, a.back or a.z0, a.right or a.x1, a.front or a.z1)
   U.vec4(sh, "footB", b.left or b.x0, b.back or b.z0, b.right or b.x1, b.front or b.z1)
+  render.cutDoors = Voxel3D.doorPack(n, boxes, doorBuf)
+  local da, db, dz = doorBuf[1], doorBuf[2], doorBuf[3]
+  U.vec4(sh, "cutDoorA", da[1], da[2], da[3], da[4])
+  U.vec4(sh, "cutDoorB", db[1], db[2], db[3], db[4])
+  U.vec3(sh, "cutDoorZ", dz[1], dz[2], dz[3])
   cutCount = n > 1 and 2 or 1
 end
 
@@ -1088,18 +1203,33 @@ local OUTLINE = DASH .. [[
 ]]
 
 local function beginOutline()
-  if not held.depth then return false end
+  if not held.depth then
+    render.outline = "no depth canvas"
+    return false
+  end
   if outlineShader == nil then
     local ok, sh = pcall(love.graphics.newShader, OUTLINE)
     outlineShader = ok and sh or false
+    if not ok then render.outlineError = tostring(sh) end
   end
-  if not outlineShader or not mirrorCanvas() then return false end
+  if not outlineShader then
+    render.outline = "shader failed"
+    return false
+  end
+  if not mirrorCanvas() then
+    render.outline = "mirror alloc failed"
+    return false
+  end
   local target = held.mirrorTarget
   if not target or target.depthstencil ~= held.depth then
     target = { held.mirror, depthstencil = held.depth }
     held.mirrorTarget = target
   end
-  if not pcall(love.graphics.setCanvas, target) then return false end
+  if not pcall(love.graphics.setCanvas, target) then
+    render.outline = "bind failed"
+    return false
+  end
+  render.outline = "ok"
   love.graphics.clear(0, 0, 0, 0, false, false)
   love.graphics.setBlendMode("replace", "premultiplied")
   love.graphics.setDepthMode("lequal", true)
@@ -1112,6 +1242,7 @@ function Voxel3D.beginCutGhost(depthOnly)
   U.num(activeShader, "cutGhost", 1)
   if depthOnly then
     outlining = beginOutline()
+    render.cutPass = outlining and "outline" or "colormask"
     if outlining then return true end
     love.graphics.setColorMask(false, false, false, false)
     pcall(love.graphics.setDepthMode, "lequal", true)
@@ -1293,6 +1424,7 @@ function Voxel3D.invalidate()
   shaderErrors[false], shaderErrors[true] = nil, nil
   shaderPrecision[false], shaderPrecision[true] = nil, nil
   shaderFallbackErrors[false], shaderFallbackErrors[true] = nil, nil
+  shaderDoors.plain, shaderDoors.grid, shaderDoors.lite = nil, nil, nil
   availableCache = nil
   depthFailures = {}
   Voxel3D.beginFailure = nil

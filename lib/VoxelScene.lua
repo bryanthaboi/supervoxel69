@@ -101,12 +101,20 @@ function VoxelScene.skyColor(map, t)
   return skyColorInto({}, map, t)
 end
 
-local skyBuf = {}
+local skyBuf, voidBuf = {}, {}
+
+local function voidFor(map)
+  if not (map and map.def) or RuntimeHooks.isOutdoor(map.def) then return nil end
+  local ec = Voxel3D.edgeColor
+  if not (ec and ec[4] and ec[4] > 0 and ec[1] + ec[2] + ec[3] > 0) then return nil end
+  voidBuf[1], voidBuf[2], voidBuf[3], voidBuf[4] = ec[1], ec[2], ec[3], 1
+  return voidBuf
+end
 
 local function skyFor(map)
   skyBuf.bands = nil
   local sky = skyColorInto(skyBuf, map, skyStrength(Voxel.angle))
-  if not sky then return nil end
+  if not sky then return voidFor(map) end
   return Sky.dress(sky)
 end
 
@@ -915,12 +923,15 @@ end
 
 local function fadeBuildings(map)
   Occlusion.beginFrame()
-  if RuntimeHooks.isOutdoor(map.def) then
-    Occlusion.visit(Buildings.footprints(map), 0, 0, 0, Voxel3D.eye, me and me.px + 8,
+  local outdoor = RuntimeHooks.isOutdoor(map.def) == true
+  local boxes = outdoor and Occlusion.attach(Buildings.footprints(map), map.def.warps, 16) or nil
+  if outdoor then
+    Occlusion.visit(boxes, 0, 0, 0, Voxel3D.eye, me and me.px + 8,
                     me and me.gh + (me.lift or 0), me and me.py + 8, false, love.timer.getDelta())
   end
   Voxel3D.setCut(Occlusion.count, Occlusion.out, Buildings.FACADE_THRESHOLD)
   Voxel3D.cutting(Occlusion.count > 0)
+  V.require("Diag").cut(map.id, "cut_outdoor", outdoor, boxes and #boxes or 0, me ~= nil, Occlusion.count)
 end
 
 local function drawFaded()

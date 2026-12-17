@@ -264,6 +264,37 @@ local function drawPlain(g, w, h, percent)
   g.setColor(1, 1, 1, 1)
 end
 
+local function paint(g, w, h, face, palette, percent, build)
+  g.setCanvas(canvas)
+  g.setShader()
+  g.setBlendMode("alpha")
+  g.origin()
+  local paper = palette[1]
+  g.clear(paper[1] / 255, paper[2] / 255, paper[3] / 255, 1)
+
+  local u, boxX, boxY, k, logoX, logoY = layout(w, h, face)
+  if build and face then
+    local name = (build.current or "Checking files"):gsub("^%u%u_", ""):gsub("_", " "):upper()
+    local width = math.max(1, face.width(name))
+    local scale = math.min(u, math.max(1, math.floor((w - 8 * u) / width)))
+    local space = 16 * scale
+    k = math.max(0, math.min(k, (boxY - space - 8 * u) / Loading.LOGO_H))
+    logoX = math.floor((w - k * Loading.LOGO_W) / 2)
+    logoY = math.floor((boxY - space - k * Loading.LOGO_H) / 2)
+    g.push()
+    g.translate(math.floor((w - width * scale) / 2), boxY - space)
+    g.scale(scale, scale)
+    face.print(name, 0, 0)
+    g.pop()
+  end
+  drawLogo(g, palette, k, logoX, logoY)
+  if face and face.box then
+    drawBox(g, face, u, boxX, boxY, percent, build)
+  else
+    drawPlain(g, w, h, percent)
+  end
+end
+
 function Loading.frame()
   tick = tick + 1
 end
@@ -320,38 +351,11 @@ function Loading.draw(w, h, ctx, finishing, build)
   local g = love.graphics
   local prev = g.getCanvas()
   local prevShader = g.getShader()
+  local Guard = V.require("StackGuard")
+  local depth = Guard.depth()
   g.push("all")
-  g.setCanvas(canvas)
-  g.setShader()
-  g.setBlendMode("alpha")
-  g.origin()
-  local paper = palette[1]
-  g.clear(paper[1] / 255, paper[2] / 255, paper[3] / 255, 1)
-
-  local u, boxX, boxY, k, logoX, logoY = layout(w, h, face)
-  if build and face then
-    local name = (build.current or "Checking files"):gsub("^%u%u_", ""):gsub("_", " "):upper()
-    local width = math.max(1, face.width(name))
-    local scale = math.min(u, math.max(1, math.floor((w - 8 * u) / width)))
-    local space = 16 * scale
-    k = math.max(0, math.min(k, (boxY - space - 8 * u) / Loading.LOGO_H))
-    logoX = math.floor((w - k * Loading.LOGO_W) / 2)
-    logoY = math.floor((boxY - space - k * Loading.LOGO_H) / 2)
-    g.push()
-    g.translate(math.floor((w - width * scale) / 2), boxY - space)
-    g.scale(scale, scale)
-    face.print(name, 0, 0)
-    g.pop()
-  end
-  local ok, err = pcall(drawLogo, g, palette, k, logoX, logoY)
-  if ok then
-    if face and face.box then
-      ok, err = pcall(drawBox, g, face, u, boxX, boxY, percent, build)
-    else
-      ok, err = pcall(drawPlain, g, w, h, percent)
-    end
-  end
-  g.pop()
+  local ok, err = pcall(paint, g, w, h, face, palette, percent, build)
+  Guard.leave(depth)
   g.setCanvas(prev)
   g.setShader(prevShader)
   if not ok then error(err, 0) end

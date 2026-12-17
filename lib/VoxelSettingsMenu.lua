@@ -1,3 +1,4 @@
+local V = ...
 local OptionRows = require("src.ui.OptionRows")
 
 local VoxelSettingsMenu = {}
@@ -89,11 +90,14 @@ function VoxelSettingsMenu:drawWidescreen(winW, winH)
   local ok, Chrome = pcall(require, "src.ui.gen2.Chrome")
   if ok and Chrome and Chrome.fitScale then
     local scale = Chrome.fitScale(winW, winH)
+    local Guard = V.require("StackGuard")
+    local depth = Guard.depth()
     G.push()
     G.translate(Chrome.fitOrigin(winW, winH, scale))
     G.scale(scale, scale)
-    self:drawPanel()
-    G.pop()
+    local okDraw, err = pcall(self.drawPanel, self)
+    Guard.leave(depth)
+    if not okDraw then error(err, 0) end
   else
     self:drawPanel()
   end

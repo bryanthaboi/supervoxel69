@@ -47,9 +47,19 @@ end
 function Diag.environment()
   local g = love and love.graphics or {}
   local env = {}
-  local manifest = V.read and V.read("manifest.json")
-  env.mod_version = manifest and manifest:match('"version"%s*:%s*"([^"]+)"') or "?"
+  local version = V.mod and V.mod.version
+  if type(version) ~= "string" or version == "" then
+    local manifest = V.read and V.read("manifest.json")
+    version = manifest and manifest:match('"version"%s*:%s*"([^"]+)"') or "?"
+  end
+  env.mod_version = version
   env.generation = V.generation
+  local sw, sh = call(g.getDimensions)
+  if sw and sh then env.screen = ("%dx%d @%s"):format(sw, sh, tostring(call(g.getDPIScale) or 1)) end
+  local okQ, QM = pcall(V.require, "QualityMode")
+  if okQ and type(QM) == "table" and QM.renderSetting then env.render_scale = call(QM.renderSetting.get, QM.renderSetting) end
+  local okA, AA = pcall(V.require, "AntiAlias")
+  if okA and type(AA) == "table" then env.aa = call(AA.samples) end
   local okZ, GS = pcall(V.require, "GeometryStream")
   if okZ and type(GS) == "table" and GS.zlib then
     local okL, lib = pcall(GS.zlib)
@@ -86,6 +96,13 @@ function Diag.text()
   out[#out + 1] = ""
   out[#out + 1] = "[status]"
   dump(Diag.status, "", out)
+  local okV, Voxel3D = pcall(V.require, "Voxel3D")
+  local render = okV and type(Voxel3D) == "table" and call(Voxel3D.diagnostics)
+  if render then
+    out[#out + 1] = ""
+    out[#out + 1] = "[render]"
+    dump(render, "", out)
+  end
   for _, entry in ipairs(entries) do
     out[#out + 1] = ""
     out[#out + 1] = "[" .. entry.kind .. "]"
@@ -110,6 +127,28 @@ end
 
 function Diag.count(key)
   Diag.status[key] = (Diag.status[key] or 0) + 1
+end
+
+function Diag.set(key, value)
+  Diag.status[key] = value
+end
+
+function Diag.cut(mapId, gateKey, gate, boxes, player, count)
+  local status = Diag.status
+  local okV, Voxel3D = pcall(V.require, "Voxel3D")
+  local render = okV and type(Voxel3D) == "table" and Voxel3D.render
+  if status.cut_map ~= mapId then status.cut_peak, status.cut_doors = nil, nil end
+  Diag.note("cut_map", mapId)
+  Diag.note(gateKey, gate)
+  Diag.note("cut_boxes", boxes)
+  Diag.note("cut_player", player)
+  if status.cut_peak == nil or count > status.cut_peak then Diag.note("cut_peak", count) end
+  render = type(render) == "table" and render or nil
+  local doors = render and render.cutDoors or 0
+  if count > 0 and (status.cut_doors == nil or doors > status.cut_doors) then Diag.note("cut_doors", doors) end
+  Diag.note("cut_pass", render and render.cutPass)
+  Diag.note("render_depth", render and render.depth)
+  Diag.note("render_outline", render and render.outline)
 end
 
 function Diag.flush(now)

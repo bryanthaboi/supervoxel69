@@ -187,6 +187,13 @@ local function decisionsOf(job)
   return e and e.decisions or nil
 end
 
+local warpMaps = nil
+
+local function warpsOf(job)
+  local def = warpMaps and job and warpMaps[job.mapId]
+  return def and def.warps or nil
+end
+
 function Scene.dataOf(job)
   return dataOf(job)
 end
@@ -206,7 +213,8 @@ local function unref(job)
   if c.refs > 0 then return end
   if c.canvas then c.canvas:release() end
   if c.strip then c.strip:release() end
-  c.canvas, c.strip, c.texFor = nil, nil, nil
+  if c.stripData then c.stripData:release() end
+  c.canvas, c.strip, c.stripData, c.texFor = nil, nil, nil, nil
   if composites[c.key] == c then composites[c.key] = nil end
 end
 
@@ -640,7 +648,7 @@ local function drawables(b)
         drawPool[n] = d
       end
       d.job, d.root, d.ox, d.oy, d.oz = e.job, e.root, ox, lift, oz
-      d.model = (ox == 0 and lift == 0 and oz == 0) and nil or Mat4.translateInPlace(m, ox, lift, oz)
+      d.model = not (ox == 0 and lift == 0 and oz == 0) and Mat4.translateInPlace(m, ox, lift, oz) or nil
       d.under, d.over, d.tree = nil, nil, nil
       list[n] = d
     end
@@ -672,9 +680,68 @@ local function extrasStrip(ts, snap, d)
     data = V.gen3("ExtraAtlas")(ts, snap, d.extras)
   end
   local img = love.graphics.newImage(data)
-  data:release()
   img:setFilter("nearest", "nearest")
-  return img
+  return img, data
+end
+
+local animMids = setmetatable({}, { __mode = "k" })
+local NO_EXTRAS = {}
+local SIG_MOD = 2 ^ 40
+local FRLG_KINDS = { "water", "sand", "flower" }
+
+local function addMids(set, list)
+  if not list then return end
+  for _, m in ipairs(list) do set[m] = true end
+end
+
+local function animOf(ts)
+  local TA = engine("src.core.game3.tileset_anim")
+  local entry = TA and TA._pairs and ts and ts.pair and TA._pairs[ts.pair]
+  if not entry then return nil, nil end
+  local sig = 0
+  if entry.rse then
+    for _, bank in ipairs(entry.banks) do sig = (sig * 131 + (bank and bank.frame or -1) + 2) % SIG_MOD end
+  else
+    for _, kind in ipairs(FRLG_KINDS) do sig = sig * 131 + (entry.frames[kind] or -1) + 2 end
+    local second = entry.secondary
+    sig = (sig * 131 + (second and second.frame or -1) + 2) % SIG_MOD
+  end
+  local mids = animMids[entry]
+  if not mids then
+    mids = {}
+    if entry.rse then
+      for _, bank in ipairs(entry.banks) do
+        if bank then
+          addMids(mids, bank.row.mids)
+          addMids(mids, bank.row.overMids)
+        end
+      end
+    else
+      for _, kind in ipairs(FRLG_KINDS) do
+        local bank = entry.banks[kind]
+        addMids(mids, bank and bank.mids)
+      end
+      local second = entry.secondary
+      if second then
+        addMids(mids, second.row.mids)
+        addMids(mids, second.row.overMids)
+      end
+    end
+    animMids[entry] = mids
+  end
+  return sig, mids
+end
+
+local function liveCells(d, mids)
+  if not mids then return nil end
+  local live = nil
+  for i, ex in ipairs(d.extras) do
+    if ex.mid and mids[ex.mid] then
+      live = live or {}
+      live[#live + 1] = i
+    end
+  end
+  return live
 end
 
 local function serial(v, out)
@@ -741,29 +808,53 @@ local function compositeFor(job)
     c.refs = c.refs + 1
     job.comp = c
   end
-  if c.texFor == ts.image and c.canvas then return c.canvas end
-  if not c.strip and #d.extras > 0 and ts.imageData then c.strip = extrasStrip(ts, snap, d) end
+  local sig, mids = animOf(ts)
+  local Diag = V.require("Diag")
+  Diag.set("anim_sig", sig)
+  if c.texFor == ts.image and c.overFor == ts.overImage and c.sigFor == sig and c.canvas then return c.canvas end
+  if #d.extras > 0 and ts.imageData then
+    if c.liveFor ~= mids then c.live, c.liveFor = liveCells(d, mids), mids end
+    if not c.strip then
+      c.strip, c.stripData = extrasStrip(ts, snap, d)
+      c.stripSig = nil
+    end
+    if c.live and c.stripSig ~= sig then
+      local EA = V.gen3("ExtraAtlas")
+      if c.stripData then
+        for _, i in ipairs(c.live) do EA.cell(c.stripData, ts, snap, d.extras[i], i) end
+      else
+        c.stripData = EA(ts, snap, d.extras)
+      end
+      c.strip:replacePixels(c.stripData)
+      c.stripSig = sig
+      Diag.count("strip_refreshes")
+    elseif not c.live and c.stripData then
+      c.stripData:release()
+      c.stripData = nil
+    end
+  end
   local th = math.max(d.texH or h, h)
   if not c.canvas then
     c.canvas = love.graphics.newCanvas(w, th)
     c.canvas:setFilter("nearest", "nearest")
   end
   local G = love.graphics
-  G.push("all")
-  G.setCanvas(c.canvas)
-  G.clear(0, 0, 0, 0)
-  G.origin()
-  G.setShader()
-  G.setBlendMode("alpha", "alphamultiply")
-  G.setColor(1, 1, 1, 1)
-  G.draw(ts.image, 0, 0)
-  if ts.overImage then G.draw(ts.overImage, 0, 0) end
-  if c.strip then
-    G.setBlendMode("replace", "premultiplied")
-    G.draw(c.strip, 0, snap.atlasH)
-  end
-  G.pop()
-  c.texFor = ts.image
+  V.require("StackGuard").fenced(function()
+    G.setCanvas(c.canvas)
+    G.clear(0, 0, 0, 0)
+    G.origin()
+    G.setShader()
+    G.setBlendMode("alpha", "alphamultiply")
+    G.setColor(1, 1, 1, 1)
+    G.draw(ts.image, 0, 0)
+    if ts.overImage then G.draw(ts.overImage, 0, 0) end
+    if c.strip then
+      G.setBlendMode("replace", "premultiplied")
+      G.draw(c.strip, 0, snap.atlasH)
+    end
+  end)
+  c.texFor, c.overFor, c.sigFor = ts.image, ts.overImage, sig
+  Diag.count("composite_redraws")
   return c.canvas
 end
 
@@ -876,14 +967,33 @@ local function runWater()
   end
 end
 
+local function graded(r, g, b)
+  local k = (Lighting.GRADE or 1) - 1
+  if k == 0 then return r, g, b end
+  local l = 0.299 * r + 0.587 * g + 0.114 * b
+  local function c(v)
+    v = v + (v - l) * k
+    return v < 0 and 0 or v > 1 and 1 or v
+  end
+  return c(r), c(g), c(b)
+end
+
 local function setEdge(b)
   local e = b.edge
+  if not (e and e[1]) and not b.edgeLate then
+    local ts = Snapshot.tileset(b.def, true)
+    if ts then
+      e = { Snapshot.edgeColor(b.def, ts) }
+      b.edge, b.edgeLate = e, true
+    end
+  end
   if not (e and e[1]) then
     Voxel3D.setEdge()
     Voxel3D.setEdgeBox()
     return
   end
   local r, g, bl = VoidBlend.update(b, nil, e[1], e[2], e[3])
+  if not b.outdoor then r, g, bl = graded(r, g, bl) end
   local tint = Voxel3D.tint
   if tint then r, g, bl = r * tint[1], g * tint[2], bl * tint[3] end
   Voxel3D.setEdge(r, g, bl)
@@ -1051,6 +1161,7 @@ function Scene.render(state, w, h, vw, vh)
   Voxel3D.fog = nil
   setEdge(b)
 
+  Actors.waveLift = Water.enabled() and not waterCtx.still and Water.WAVE_HEIGHT or 0
   Actors.capture(state.game, vw, vh, state.camX, state.camY)
   Actors.place(Scene.placeAt, Scene.snapAt)
   local _, pr = Actors.player()
@@ -1093,9 +1204,23 @@ function Scene.render(state, w, h, vw, vh)
     return nil
   end
   Voxel3D.shadePack, Voxel3D.grade = DayNight.lightScale(outdoor), Lighting.GRADE
+  warpMaps = b.game and b.game.data and b.game.data.maps
   cuts = Cutaway.update(list, dataOf, Voxel3D.eye, pr and pr.wx, pr and pr.gy,
-                        pr and pr.wz - 8 + (pr.gz or 0), false, love.timer.getDelta())
+                        pr and pr.wz - 8 + (pr.gz or 0), false, love.timer.getDelta(), warpsOf)
   Voxel3D.setCut(cuts, Cutaway.out)
+  local rootJob = b.entries[1].job
+  local rootSnap = rootJob.snap
+  local rootBoxes = rootSnap and Cutaway.boxes and Cutaway.boxes(rootSnap, dataOf(rootJob), warpsOf(rootJob))
+  local Diag = V.require("Diag")
+  Diag.cut(b.rootId, "cut_models", rootSnap ~= nil and rootSnap.models ~= nil,
+    rootBoxes and #rootBoxes or 0, pr ~= nil, cuts)
+  local rootDec = decisionsOf(rootJob)
+  local tufts = 0
+  for _, ex in ipairs(rootDec and rootDec.extras or NO_EXTRAS) do
+    if ex.kind == "tuft" then tufts = tufts + 1 end
+  end
+  Diag.note("tree_tier", treeTier())
+  Diag.note("tuft_extras", tufts)
   local ok, err = pcall(drawScene, list)
   Voxel3D.shadePack, Voxel3D.grade = nil, nil
   local out = Voxel3D.endScene()

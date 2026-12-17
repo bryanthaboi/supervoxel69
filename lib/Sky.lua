@@ -335,13 +335,18 @@ function Sky.discImage(moon, twilight)
     key = key .. ":" .. c[1] .. "," .. c[2] .. "," .. c[3]
   end
   if discBake.key == key and discBake.img then return discBake.img end
+  if discBake.failed == key then return nil end
   local r, px = Sky.DISC_BAKE_R, Sky.DISC_BAKE_PX
   local size = (2 * r + 1) * px
   local ok, canvas = pcall(love.graphics.newCanvas, size, size)
-  if not (ok and canvas) then return nil end
+  if not (ok and canvas) then
+    discBake.failed = key
+    return nil
+  end
   pcall(canvas.setFilter, canvas, "nearest", "nearest")
   local g = love.graphics
-  local done = pcall(function()
+  local prev = g.getCanvas and g.getCanvas()
+  local done = V.require("StackGuard").call(function()
     g.push("all")
     g.origin()
     g.setCanvas(canvas)
@@ -353,8 +358,15 @@ function Sky.discImage(moon, twilight)
     end)
     g.pop()
   end)
-  if not done then return nil end
-  discBake.key, discBake.img = key, canvas
+  if not done then
+    if g.getCanvas and g.getCanvas() ~= prev then
+      if prev then g.setCanvas(prev) else g.setCanvas() end
+    end
+    discBake.failed = key
+    if canvas.release then pcall(canvas.release, canvas) end
+    return nil
+  end
+  discBake.key, discBake.img, discBake.failed = key, canvas, nil
   return canvas
 end
 
@@ -477,7 +489,7 @@ function Sky.invalidate()
   if discBake.img and discBake.img.release then
     pcall(discBake.img.release, discBake.img)
   end
-  discBake.key, discBake.img = nil, nil
+  discBake.key, discBake.img, discBake.failed = nil, nil, nil
   if cellBake.img and cellBake.img.release then
     pcall(cellBake.img.release, cellBake.img)
   end

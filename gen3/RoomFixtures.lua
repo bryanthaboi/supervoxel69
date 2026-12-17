@@ -643,8 +643,8 @@ local lounge = "7f755ec4d8cfd5989f5c6a355d55dc02"
 local restaurant = "853425f45019c0ebeb9d67e5c5866793"
 local bedroom = "f4d70aacc85c1ae31af39d8e5fbe3758"
 
-local function surfaces(B,x,y)
-  local panel = panels(B,x,y)
+local function surfaces(B,x,y,gy)
+  local panel = panels(B,x,gy or y)
   return function(u,v,w,h,l,r,z,f,high,low)
     local bottom = v+h
     local j = v
@@ -679,14 +679,15 @@ local function desktop(B,x,y,key)
   local width = narrow and 32 or 48
   local condo = key == developers
   local floor = condo and 0x281 or key == safari and 0x286 or key == cottage and 0x288 or 0x081
-  local panel,draw = panels(B,x,y),surfaces(B,x,y)
+  local gy = key == cottage and y-1 or y
+  local panel,draw = panels(B,x,gy),surfaces(B,x,y,gy)
   local tower = B.midAt(x+1,y)
   local edge = B.midAt(x+width/16-1,key == cottage and y or y+1)
   local face = condo and 32 or 24+offset
   for i = 0,width-1,16 do
     panel(floor,0,0,16,16,i,i+16,16,32,.125,.125)
     panel(floor,0,0,16,16,i,i+16,0,16,.125,.125)
-    if key == cottage then panel(floor,0,0,16,16,i,i+16,-16,0,.125,.125) end
+    if key == cottage then panel(floor,0,0,16,16,i,i+16,32,48,.125,.125) end
     draw(i,face,16,8,i,i+16,32,32,8,0)
   end
   if narrow then

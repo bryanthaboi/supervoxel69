@@ -89,8 +89,26 @@ local function overlayOn()
   if not (FE and FE.drawOverlay) then return nil end
   local Heal = loaded("src.core.game3.pokecenter_heal")
   local healing = Heal and Heal.isActive and Heal.isActive()
+  local ShowMon = loaded("src.core.game3.field_move_show_mon")
+  local showing = ShowMon and ShowMon.isActive and ShowMon.isActive()
   local anims = type(FE._anims) == "table" and #FE._anims > 0
-  return (healing or anims) and FE or nil
+  return (healing or showing or anims) and FE or nil
+end
+
+local function flyOn()
+  local FE = loaded("src.core.game3.field_effects")
+  return FE and FE.flyActive and FE.drawFlyBird and FE.flyActive() and FE or nil
+end
+
+local riderOpts = {}
+
+local function drawRider(game, cam)
+  local P = loaded("src.core.game3.player")
+  local Ow = loaded("src.core.game3.ow_sprites")
+  if not (P and P.flyRide and Ow and Ow.draw and Ow.playerGraphicsId) then return end
+  if P.isVisible and not P.isVisible() then return end
+  Ow.draw(Ow.playerGraphicsId(game), (P.px or 0) + (P.spriteXOffset or 0), (P.py or 0) + (P.spriteYOffset or 0),
+    cam.x or 0, cam.y or 0, P.facing or "down", 0, false, riderOpts)
 end
 
 local function weatherOn()
@@ -108,7 +126,8 @@ function Source.present(canvas, ctx, scaled)
   local flash = flashOn()
   local weather = not ctx.transition and weatherOn() or nil
   local overlay = overlayOn()
-  if not flash and not weather and not overlay
+  local fly = flyOn()
+  if not flash and not weather and not overlay and not fly
      and (scaled or (canvas:getWidth() == w and canvas:getHeight() == h)) then
     return canvas
   end
@@ -128,7 +147,7 @@ function Source.present(canvas, ctx, scaled)
   G.setColor(1, 1, 1, 1)
   G.draw(canvas, 0, 0, 0, sx, sy)
   G.setBlendMode("alpha")
-  if (flash or weather or overlay) and ctx.vw and ctx.vh then
+  if (flash or weather or overlay or fly) and ctx.vw and ctx.vh then
     if mirror then
       G.translate(0, h)
       G.scale(w / ctx.vw, -h / ctx.vh)
@@ -136,9 +155,21 @@ function Source.present(canvas, ctx, scaled)
       G.scale(w / ctx.vw, h / ctx.vh)
     end
     local cam = ctx.cam or {}
-    if overlay then pcall(overlay.drawOverlay, cam.x or 0, cam.y or 0) end
-    if weather then pcall(weather.draw, cam.x or 0, cam.y or 0, ctx.vw, ctx.vh) end
-    if flash then pcall(drawFlash, flash, ctx.vw, ctx.vh) end
+    local guarded = V.require("StackGuard").call
+    if fly then
+      guarded(drawRider, ctx.game or RuntimeHooks.liveGame(), cam)
+      guarded(fly.drawFlyBird, cam.x or 0, cam.y or 0)
+    end
+    if overlay then
+      local Display = loaded("src.core.game3.display")
+      G.push()
+      G.translate(Display and math.floor((ctx.vw - Display.W) / 2) or 0,
+        Display and math.floor((ctx.vh - Display.H) / 2) or 0)
+      guarded(overlay.drawOverlay, cam.x or 0, cam.y or 0)
+      G.pop()
+    end
+    if weather then guarded(weather.draw, cam.x or 0, cam.y or 0, ctx.vw, ctx.vh) end
+    if flash then guarded(drawFlash, flash, ctx.vw, ctx.vh) end
   end
   G.setCanvas(previous)
   G.pop()
@@ -165,10 +196,13 @@ end
 
 function loadingUi.box()
   local Chrome = require("src.ui.game3.chrome")
+  local Guard = V.require("StackGuard")
+  local depth = Guard.depth()
   love.graphics.push()
   love.graphics.translate(0, -loadingUi.boxTop)
-  Chrome.dialogueFrame()
-  love.graphics.pop()
+  local ok, err = pcall(Chrome.dialogueFrame)
+  Guard.leave(depth)
+  if not ok then error(err, 0) end
 end
 
 function loadingUi.print(text, x, y)

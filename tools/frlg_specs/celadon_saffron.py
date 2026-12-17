@@ -821,6 +821,7 @@ SPECS = [
     celadon_block("celadon_flats", 32, 25, 4, 5, 42, course=(20, 28)),
     celadon_block("celadon_flats_vent", 38, 7, 4, 5, 42, vent=(32, 56), course=(20, 28)),
     celadon_block("celadon_flats_door", 36, 25, 4, 5, 42, vent=(32, 56), course=(20, 28)),
+    celadon_block("celadon_hotel", 48, 25, 4, 5, 42, vent=(32, 56), course=(20, 28)),
     celadon_block("celadon_flats_east", 42, 7, 4, 5, 42, course=(20, 28)),
     celadon_block("celadon_flats_north", 44, 17, 4, 5, 42, vent=(32, 56), course=(20, 28)),
     celadon_block("celadon_flats_north_end", 48, 17, 4, 5, 42, course=(20, 28)),

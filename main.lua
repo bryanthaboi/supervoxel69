@@ -195,9 +195,35 @@ end
 mod.events:on("save.loaded", onSave)
 mod.events:on("save.created", onSave)
 
+local function stopWorkers()
+  pcall(V.require("WorkerPool").shutdown)
+  pcall(V.require("MeshCache").joinThreads)
+end
+
+local sessionEvent = false
+do
+  local ok, Callbacks = pcall(require, "src.mods.UnifiedCallbacks")
+  local catalog = ok and type(Callbacks) == "table" and Callbacks.catalog and Callbacks.catalog()
+  sessionEvent = type(catalog) == "table" and type(catalog.events) == "table"
+    and catalog.events["session.ending"] ~= nil
+end
+if sessionEvent then mod.events:on("session.ending", stopWorkers) end
+
+local function stopOnReset(game)
+  if sessionEvent or type(game) ~= "table" or rawget(game, "_sv69Reset") ~= nil then return end
+  local reset = game.reset
+  if type(reset) ~= "function" then return end
+  game._sv69Reset = true
+  game.reset = function(self, ...)
+    stopWorkers()
+    return reset(self, ...)
+  end
+end
+
 V.full = V.require("FullCache")
 local gate = false
 mod.hooks:wrap("core.update", function(next, game, dt)
+  stopOnReset(game)
   gate = V.full.step(game)
   if not gate then return next(game, dt) end
 end)
@@ -205,7 +231,7 @@ mod.hooks:wrap("render.hud", function(next, game, viewport)
   if gate then return V.full.draw(game) end
   if not Diag.notice() then return next(game, viewport) end
   local out = { next(game, viewport) }
-  Diag.drawNotice()
+  V.require("StackGuard").call(Diag.drawNotice)
   return unpack(out)
 end)
 for _, hook in ipairs({ "input.key", "input.pointer", "input.gamepad" }) do
@@ -218,5 +244,5 @@ for _, hook in ipairs({ "input.key", "input.pointer", "input.gamepad" }) do
   end, 999)
 end
 
-mod.exports.version = "0.1.0"
+mod.exports.version = mod.version
 mod.exports.lib = V

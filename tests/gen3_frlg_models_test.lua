@@ -317,6 +317,45 @@ check(placedAt("LAYOUT_FIVE_ISLAND", 21, 6, 5) and placedAt("LAYOUT_FIVE_ISLAND_
   and Models.cellAt(byName.LAYOUT_FIVE_ISLAND_MEADOW, 1, 8),
   "Five Island house2 stands across the Meadow seam and claims its east cells there")
 
+check(placedAt("LAYOUT_VERMILION_CITY", 35, 21, 3) and placedAt("LAYOUT_VERMILION_CITY", 22, 34, 3)
+  and Models.cellAt(byName.LAYOUT_VERMILION_CITY, 36, 22),
+  "Vermilion pier and harbor canopies stand as models over the walkway")
+local verm = Models.parse(Models.blob(byName.LAYOUT_VERMILION_CITY))
+local pierRoof = false
+for _, p in ipairs(verm and verm.places or {}) do
+  if p.x == 35 and p.y == 21 and p.model.top * 16 >= 20 then pierRoof = true end
+end
+check(pierRoof, "Vermilion pier canopy roof stands above the player's waist")
+
+local lav = Models.parse(Models.blob(byName.LAYOUT_LAVENDER_TOWN))
+local tower
+for _, p in ipairs(lav and lav.places or {}) do
+  if p.x == 15 and p.model.w == 7 and p.model.mesh.nq + p.model.mesh.nt > 0 then tower = p end
+end
+check(tower and tower.y == -8 and tower.model.h == 15, "Pokemon Tower spans the Route 10 seam")
+local towerHigh = 0
+for i = 0, (tower and tower.model.mesh.nv or 0) - 1 do
+  towerHigh = math.max(towerHigh, s16(lav.blob, tower.model.mesh.verts + i * 11 + 2))
+end
+check(towerHigh * 16 >= 176 * Models.POS_Q, "Pokemon Tower's dome stands above eleven tiles")
+check(placedAt("LAYOUT_ROUTE10", 15, 72, 7) and Models.cellAt(byName.LAYOUT_ROUTE10, 18, 76),
+  "Route 10 claims the Pokemon Tower's cap and dome cells")
+local Derive = V.gen3("Derive")
+local r10 = Derive.fixes(V.read("gen3/fixes/frlg/ROUTE_10.txt"), 24, 80)
+check(r10.role[76 * 24 + 18] == Derive.ROLE.floor and r10.role[79 * 24 + 15] == Derive.ROLE.floor,
+  "Route 10 cells behind the Pokemon Tower derive flat")
+
+local celadon = byName.LAYOUT_CELADON_CITY
+check(placedAt("LAYOUT_CELADON_CITY", 48, 25, 4) and Models.cellAt(celadon, 49, 28) and Models.cellAt(celadon, 51, 25),
+  "Celadon Hotel block stands as a model")
+local cel = Models.parse(Models.blob(celadon))
+local rowTops = {}
+for _, p in ipairs(cel and cel.places or {}) do
+  if p.y == 25 and (p.x == 36 or p.x == 40 or p.x == 48) then rowTops[p.x] = p.model.top end
+end
+check(rowTops[48] ~= nil and rowTops[48] == rowTops[36] and rowTops[48] == rowTops[40],
+  "Celadon Hotel matches the restaurant and house height")
+
 local function u16(v) return string.char(v % 256, math.floor(v / 256)) end
 local primaryTiles = string.rep("\0", 640 * 32)
 local secondaryTiles = string.rep("\0", 10 * 32) .. string.rep("\17", 32) .. string.rep("\0", 200 * 32)

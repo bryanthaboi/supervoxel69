@@ -59,6 +59,49 @@ end
 
 local blocks = Cutaway.blocks
 
+function Cutaway.addDoor(list, kind, x0, z)
+  for i = 1, #list do
+    local d = list[i]
+    if d.kind == kind and d.z == z and (d.x1 == x0 or d.x0 == x0 + 16) then
+      d.x0, d.x1 = math.min(d.x0, x0), math.max(d.x1, x0 + 16)
+      return list
+    end
+  end
+  list[#list + 1] = { kind = kind, x0 = x0, x1 = x0 + 16, z = z }
+  return list
+end
+
+function Cutaway.doors(warps, x0, x1, back, front)
+  local list = {}
+  for _, w in ipairs(warps or {}) do
+    local wx, wy = tonumber(w.x), tonumber(w.y)
+    if wx and wy and wx * 16 >= x0 and wx * 16 + 16 <= x1 then
+      local edge = (wy + 1) * 16
+      if math.abs(edge - front) <= 8 then
+        Cutaway.addDoor(list, "front", wx * 16, front)
+      elseif math.abs(edge - back) <= 8 then
+        Cutaway.addDoor(list, "rear", wx * 16, edge)
+      end
+    end
+  end
+  return list
+end
+
+local function gridDoors(b, warps)
+  return Cutaway.doors(warps, b.x0, b.x1, b.baseZ or b.z0, b.frontZ or b.z1)
+end
+
+function Cutaway.attach(boxes, warps, doorH, classify)
+  if not (boxes and warps) or boxes.doorsOf == warps then return boxes end
+  boxes.doorsOf = warps
+  classify = classify or gridDoors
+  for i = 1, #boxes do
+    local b = boxes[i]
+    b.doors, b.doorH = classify(b, warps), doorH
+  end
+  return boxes
+end
+
 Cutaway.count = 0
 Cutaway.out = { {}, {}, fadeRange = 1 - Cutaway.OPACITY }
 
@@ -97,6 +140,7 @@ local function offer(b, ox, oy, oz)
   slot.right = (b.gx and b.gx + b.gw * 16 or b.x1) + ox
   slot.back = (b.gz or b.baseZ or b.z0) + oz
   slot.front = (b.frontZ or b.z1) + oz
+  slot.doors, slot.doorH, slot.ox, slot.oz = b.doors, b.doorH or 16, ox, oz
   local f = b.fade
   local mix = f * f * (3 - 2 * f)
   slot.alpha = 1 - mix * Cutaway.out.fadeRange
@@ -105,6 +149,7 @@ end
 
 function Cutaway.visit(boxes, ox, oy, oz, eye, px, py, pz, snapNow, dt)
   if not (boxes and eye) then return end
+  Cutaway.out.px = px
   local step = math.min(1 / 30, dt or 1 / 60) / Cutaway.FADE_TIME
   local ex, ey, ez = eye[1], eye[2], eye[3]
   for i = 1, #boxes do

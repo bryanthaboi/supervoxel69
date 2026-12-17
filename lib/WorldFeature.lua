@@ -100,17 +100,15 @@ local function flip(canvas, slot)
     flips[slot] = flipped
     if not flipped then return canvas end
   end
-  local previous = G.getCanvas()
-  G.push("all")
-  G.origin()
-  G.setCanvas(flipped)
-  G.clear(0, 0, 0, 1)
-  G.setShader()
-  G.setBlendMode("replace", "premultiplied")
-  G.setColor(1, 1, 1, 1)
-  G.draw(canvas, 0, h, 0, 1, -1)
-  G.setCanvas(previous)
-  G.pop()
+  V.require("StackGuard").fenced(function()
+    G.origin()
+    G.setCanvas(flipped)
+    G.clear(0, 0, 0, 1)
+    G.setShader()
+    G.setBlendMode("replace", "premultiplied")
+    G.setColor(1, 1, 1, 1)
+    G.draw(canvas, 0, h, 0, 1, -1)
+  end)
   return flipped
 end
 

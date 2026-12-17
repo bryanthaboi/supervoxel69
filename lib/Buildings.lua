@@ -1141,8 +1141,9 @@ function Buildings.footprints(map)
       local x, y = a[i], a[i + 1]
       if x + bw <= w and y + bh <= h and blockMatches(t, map, x, y) and matches(grid, t, x, y) then
         local z = (y + bh - (t.depth or bh)) * 8
+        local rows = bh + #(t.topRows or {}) + #(t.bottomRows or {})
         out[#out + 1] = { x0 = x * 8, x1 = (x + bw) * 8, y0 = 0.05,
-          y1 = bh * 8 - t.roofRows + t.slab, z0 = z - (t.ledge and 2 or 0),
+          y1 = rows * 8 - t.roofRows + t.slab, z0 = z - (t.ledge and 2 or 0),
           baseZ = z, frontZ = z + (t.depthPx or (t.depth or bh) * 8),
           z1 = z + (t.depthPx or (t.depth or bh) * 8) + math.max(t.frontEave or 0, t.ledge and 2 or 0) }
         for r = y, y + bh - 1 do
@@ -1263,7 +1264,8 @@ function Buildings.build(S, map, data, perRow)
             local free = true
             for r = 0, bh - 1 do
               for c = 0, bw - 1 do
-                if S.skip[GridKey.of(tx + c, ty + r)] then
+                local ck = GridKey.of(tx + c, ty + r)
+                if S.skip[ck] or (S.claimed and S.claimed[ck]) then
                   free = false
                   break
                 end
@@ -1449,10 +1451,22 @@ function Buildings.stamp(S, map, quads, tx, ty, bw, bh, t)
     end
   end
 
+  local exterior = S.outdoor and t and (t.roofRows or 0) > 0
+  local rear = exterior and t.depth and t.depth < bh and bh - t.depth or 0
+  local plinth = rear > 0 and { class = "building", h = 16, art = "building",
+                                flat = false, authored = true } or nil
+  local rearTile = rear > 0 and t.tiles and t.tiles[2] and t.tiles[2][2] or nil
+  if rear > 0 then S.claimed = S.claimed or {} end
   for r = 0, bh - 1 do
     for c = 0, bw - 1 do
       local k = GridKey.of(tx + c, ty + r)
       if keep and keep[S.tileAt[k]] then
+        S.ground[k] = best or false
+      elseif r < rear then
+        S.claimed[k] = true
+        S.shapeAt[k] = plinth
+        S.skip[k] = nil
+        S.tileAt[k] = rearTile or S.tileAt[k]
         S.ground[k] = best or false
       else
         S.shapeAt[k] = shape
@@ -1473,7 +1487,6 @@ function Buildings.stamp(S, map, quads, tx, ty, bw, bh, t)
 
   if quads and (quads.n or 0) > 0 then
     local out = S.objectQuads
-    local exterior = S.outdoor and t and (t.roofRows or 0) > 0
     local z = ty + (exterior and t.depth and bh - t.depth or 0)
     out[#out + 1] = { group = quads, mx = tx * 8, mz = z * 8, enterable = enterable,
                       exterior = exterior }

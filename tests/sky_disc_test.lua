@@ -52,6 +52,7 @@ local PaletteFX = { effectiveColors = function(c) return c end }
 package.loaded["src.render.PaletteFX"] = PaletteFX
 local V = { require = function(name)
   if name == "DayNight" then return DayNight end
+  if name == "StackGuard" then return assert(loadfile(ROOT .. "/lib/StackGuard.lua"))() end
   error("unexpected require " .. name)
 end }
 local Sky = assert(loadfile(ROOT .. "/lib/Sky.lua"))(V)
@@ -131,6 +132,39 @@ check(images == before + 1, "a repeated disc reuses its baked image")
 
 paint(3, { x = 203, y = 900, moon = false, glowAmt = 0 })
 check(#draws == 0, "a disc below the sky edge is not drawn")
+
+do
+  local stack, bound, made = {}, nil, 0
+  local SCENE = { scene = true }
+  g.push = function(kind) stack[#stack + 1] = { all = kind == "all", canvas = bound } end
+  g.pop = function()
+    local top = assert(table.remove(stack), "pop with an empty stack")
+    if top.all then bound = top.canvas end
+  end
+  g.getStackDepth = function() return #stack end
+  g.getCanvas = function() return bound end
+  g.setCanvas = function(c) bound = c end
+  g.origin = function() end
+  g.clear = function() end
+  g.newCanvas = function()
+    made = made + 1
+    return { setFilter = function() end, release = function() end }
+  end
+  local rectangle = g.rectangle
+  g.rectangle = function() error("bake failed") end
+  bound = SCENE
+  for _ = 1, 3 do
+    local img = Sky.discImage(true, false)
+    check(img == nil, "a failed disc bake returns no image")
+    check(#stack == 0, "a failed disc bake leaves the stack empty")
+    check(bound == SCENE, "a failed disc bake leaves the scene canvas bound")
+  end
+  check(made == 1, "a failed disc bake is not retried every frame")
+  g.rectangle = rectangle
+  Sky.invalidate()
+  check(Sky.discImage(true, false) ~= nil and made == 2, "invalidate lets the disc bake again")
+  check(#stack == 0 and bound == SCENE, "a clean disc bake leaves the stack and canvas as it found them")
+end
 
 print(("sky disc: %s"):format(failed == 0 and "PASS" or ("FAIL " .. failed)))
 os.exit(failed == 0 and 0 or 1)

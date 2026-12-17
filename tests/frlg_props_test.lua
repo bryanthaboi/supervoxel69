@@ -366,6 +366,22 @@ end)
 assert(supplies(10,10,16) >= 7 and supplies(10,10,14) >= 4, "cottage boxes")
 print("PASS Safari crates, bike shop and cottage")
 
+local _,_,_,cottagePC = fixtures("631d42c3d5da56d723e00ecd91d4f596")
+local raised, floorRows = 0, {}
+for _,s in ipairs(cottagePC) do
+  local a,b,c = unpack(s)
+  if a[1] >= 4 and a[1] < 6 then
+    if math.max(a[2],c[2]) > 1/16 then
+      assert(math.max(a[3],b[3],c[3]) <= 6, "Sea Cottage PC stays on its collision row")
+      raised = raised+1
+    elseif a[2]*16 == .125 and c[2]*16 == .125 then
+      floorRows[math.floor(math.min(a[3],c[3]))] = true
+    end
+  end
+end
+assert(raised > 0 and floorRows[4] and floorRows[5] and floorRows[6], "Sea Cottage PC and floor")
+print("PASS Sea Cottage PC row")
+
 local viewers,_,_,faces = fixtures("d5617b0ef7efce3266a538e6c7c44141")
 assert(viewers(19,19,9) == 4 and viewers(19,11,0) == 4, "four upright binocular barrels")
 assert(viewers(12,2,0) == 2 and viewers(16,13,0) == 4, "two stands and four eyepieces")

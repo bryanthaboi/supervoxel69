@@ -72,7 +72,7 @@ local function bindTileset(pair)
   local _, bgr = Palette.load(pals)
   if not (idx and bgr) then return end
   local ts = { pair = pair, cols = idx.atlasCols, rows = idx.atlasRows, idxBlob = blob, bgr = bgr,
-    overBlob = Native._cache:read(path .. "/mids_over.idx"), midToSlot = {}, imageData = {} }
+    overBlob = Native._cache:read(path .. "/mids_over.idx"), midToSlot = {}, imageData = { getPixel = function() return 0, 0, 0, 0 end } }
   for i, mid in ipairs(idx.midIds) do ts.midToSlot[mid] = i - 1 end
   Native._pairs[pair] = ts
 end

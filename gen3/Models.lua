@@ -684,7 +684,9 @@ function Models.bind(B, snap, extraOf)
           V.gen3("ShipDeck").stern(B, p, pw, ph)
         end
         p.patch.wx, p.patch.wz = p.x, p.y
+        B.sink = B.patchSink or sink
         emitMesh(p.patch, 0, 0, nil, 0, 0)
+        B.sink = sink
       end
     end
     B.lift, B.shift = 0, 0
