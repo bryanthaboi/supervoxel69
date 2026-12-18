@@ -4,6 +4,7 @@ local Voxel3D = V.require("Voxel3D")
 local SpriteBillboards = V.require("SpriteBillboards")
 local Voxel = V.require("VoxelState")
 local VoxelScene = V.require("VoxelScene")
+local ActorCards = V.require("ActorCards")
 
 local Actors = {}
 
@@ -32,6 +33,8 @@ local byPos = {}
 local camX, camY = 0, 0
 local overflow = false
 local sig = { n = -1 }
+local cards = 0
+local capturing = false
 
 local function ensureSheet()
   if sheet then return sheet end
@@ -92,7 +95,7 @@ local function claim(fx, fy)
   list[count] = rec
   rec.wx, rec.wz = fx + camX, fy + camY
   rec.kind, rec.elevation, rec.sx, rec.sz, rec.lay = nil, nil, nil, nil, nil
-  rec.surf, rec.rise, rec.dz, rec.fixed = nil, nil, nil, nil
+  rec.surf, rec.rise, rec.dz, rec.fixed, rec.card = nil, nil, nil, nil, nil
   return count
 end
 
@@ -169,6 +172,39 @@ local function standing(wx, wy, draw, a, b, c)
   love.graphics.translate(sx - fx, sy - fy)
   draw(a, b, c)
   love.graphics.pop()
+end
+
+-- a card another mod hands over for the actor it is drawing (lib/ActorCards.lua): its own art
+-- stood up at its own size, in the record its billboard point claimed (or a new one)
+local scratchCard = {}
+local CARD_FIELDS = { "image", "u0", "u1", "v0", "v1", "left", "right", "up", "down", "shadow" }
+function Actors.card(spec)
+  if not capturing or type(spec) ~= "table" then return false end
+  local x, y = tonumber(spec.x), tonumber(spec.y)
+  if not (x and y and ActorCards.read(spec, scratchCard)) then return false end
+  local c = scratchCard
+  local fx, fy = x - camX, y - camY
+  local m = Actors.CULL + math.max(c.left, c.right, c.up)
+  if not (fx > -m and fy > -m and fx < viewW + m and fy < viewH + m + c.down) then return true end
+  local key = math.floor(fx * 4 + 0.5) * 65536 + math.floor(fy * 4 + 0.5)
+  local idx = byPos[key]
+  if not idx then
+    idx = claim(fx, fy)
+    if not idx then return false end
+    byPos[key] = idx
+  end
+  local r = list[idx]
+  local card = r.cardBuf or {}
+  r.cardBuf = card
+  for k = 1, #CARD_FIELDS do
+    local f = CARD_FIELDS[k]
+    card[f] = c[f]
+  end
+  r.card = card
+  r.sx, r.sz = x, y - 8
+  local P = Actors.module("src.core.game3.player")
+  r.elevation = tonumber(spec.elevation) or (P and P.elevation)
+  return true
 end
 
 local function rseEntries(FE)
@@ -339,6 +375,8 @@ local function identify()
       r.kind, r.taken = "surf", true
     elseif r.fixed then
       r.kind, r.taken = r.fixed, true
+    elseif r.card then
+      r.kind, r.taken = "card", true
     else
       for k = 1, n do
         local w = want[k]
@@ -560,7 +598,9 @@ function Actors.capture(game, vw, vh, cx, cy)
       kinds = V.gen3("Snapshot").rse() and hoenn or kanto
       ow.draw = captureSprite
     end
+    ActorCards.active, capturing = Actors, true
     local ok, err = pcall(drawActors, game, vw, vh)
+    ActorCards.active, capturing = nil, false
     if spriteDraw then ow.draw = spriteDraw end
     G.pop()
     Tilt.groundPoint, FieldView.flashRadius = savedPoint, savedFlash
@@ -668,7 +708,10 @@ function Actors.place(placeAt, snapAt)
     local e = r.elevation
     if placeAt then
       local halfW, height = nil, nil
-      if r.kind ~= "grass" and r.kind ~= "ball" and r.kind ~= "surf" and not r.fixed then
+      local c = r.card
+      if c then
+        halfW, height = math.max(c.left, c.right) / 16, c.up / 16
+      elseif r.kind ~= "grass" and r.kind ~= "ball" and r.kind ~= "surf" and not r.fixed then
         -- 3ds_port/src/voxel/voxel_entities.c:1819
         halfW = r.pw and r.pw / 32 or Actors.HALF_W
         height = r.ph and r.ph / 16 or Actors.CARD_HEIGHT
@@ -740,6 +783,11 @@ local function unchanged(a, eye)
       or s[7] ~= r.ph or s[8] ~= r.cy or s[9] ~= r.rise or s[10] ~= r.dz then
       return false
     end
+    local c = r.card
+    if s[11] ~= (c and c.image) or c and (s[12] ~= c.u0 or s[13] ~= c.u1 or s[14] ~= c.v0
+      or s[15] ~= c.v1 or s[16] ~= c.left or s[17] ~= c.right or s[18] ~= c.up or s[19] ~= c.down) then
+      return false
+    end
   end
   return true
 end
@@ -760,10 +808,17 @@ local function remember(a, eye)
     end
     s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8] = r.wx, r.wz, r.gy, r.gz, r.lay, r.pw, r.ph, r.cy
     s[9], s[10] = r.rise, r.dz
+    local c = r.card
+    s[11] = c and c.image
+    if c then
+      s[12], s[13], s[14], s[15] = c.u0, c.u1, c.v0, c.v1
+      s[16], s[17], s[18], s[19] = c.left, c.right, c.up, c.down
+    end
   end
 end
 
 function Actors.build()
+  cards = 0
   if count == 0 then
     sig.n = -1
     quads = 0
@@ -775,11 +830,18 @@ function Actors.build()
   local q = 0
   for i = 1, count do
     local r = list[i]
-    local rps = (r.pw or 16) > 16 and 2 or 4
-    local rtop = max(0, up - ceil(((r.ph or 32) + Actors.HEADROOM) / rps) * rps)
-    local nq = min(Actors.STRIPS, ceil((SH - rtop) / rps))
-    r.q0, r.qn, r.rps, r.rtop = q, nq, rps, rtop
-    q = q + nq
+    local c = r.card
+    if c then
+      -- (a card: strips about 4 map px tall, over the whole frame)
+      cards = cards + 1
+      r.q0, r.qn = q, min(Actors.STRIPS, max(1, ceil((c.up + c.down) / 4)))
+    else
+      local rps = (r.pw or 16) > 16 and 2 or 4
+      local rtop = max(0, up - ceil(((r.ph or 32) + Actors.HEADROOM) / rps) * rps)
+      local nq = min(Actors.STRIPS, ceil((SH - rtop) / rps))
+      r.q0, r.qn, r.rps, r.rtop = q, nq, rps, rtop
+    end
+    q = q + r.qn
   end
   local m = ensureMesh(max(q, 1))
   if not m then
@@ -804,9 +866,12 @@ function Actors.build()
     local col, row = s % Actors.COLS, math.floor(s / Actors.COLS)
     local u0, u1 = (col * SW) / TW, ((col + 1) * SW) / TW
     local v0, v1 = (row * SH) / TH, ((row + 1) * SH) / TH
+    local c = r.card
+    local rup, rdown = up, down
+    if c then v0, v1, rup, rdown = c.v0, c.v1, c.up, c.down end
     local by, bz = r.gy + (r.rise or 0), r.wz + (r.dz or 0) - 8 + (r.gz or r.gy)
-    local ty, tz = by + uy * up, bz + uz * up
-    local dy, dz = by - uy * down, bz - uz * down
+    local ty, tz = by + uy * rup, bz + uz * rup
+    local dy, dz = by - uy * rdown, bz - uz * rdown
     if r.lay == false then
       ty, tz, dy, dz = -1e4, 0, -1e4, 0
     elseif r.lay then
@@ -823,10 +888,11 @@ function Actors.build()
     local xa, xb = r.wx - half, r.wx + half
     local ua = u0 + (u1 - u0) * (Actors.FOOT_X - half) / SW
     local ub = u0 + (u1 - u0) * (Actors.FOOT_X + half) / SW
-    local rps, rtop, q0 = r.rps, r.rtop, r.q0
+    if c then xa, xb, ua, ub = r.wx - c.left, r.wx + c.right, c.u0, c.u1 end
+    local rps, rtop, q0, qn = r.rps, r.rtop, r.q0, r.qn
     local pxl, pxr, py, pz, pv
-    for k = 0, r.qn do
-      local t = min(rtop + k * rps, SH) / SH
+    for k = 0, qn do
+      local t = c and k / qn or min(rtop + k * rps, SH) / SH
       local xl, xr = xa, xb
       local y, z = ty + (dy - ty) * t, tz + (dz - tz) * t
       if stand then
@@ -871,6 +937,30 @@ function Actors.player()
   return nil
 end
 
+-- with cards: the sheet's records in one call, then each card with its own art
+local runs = {}
+local function drawWithCards(m, pull)
+  local n, first = 0, nil
+  for i = 1, count + 1 do
+    local r = i <= count and list[i] or nil
+    if r and not r.card then
+      first = first or r.q0
+    elseif first then
+      runs[n * 2 + 1], runs[n * 2 + 2] = first * 6 + 1, ((r and r.q0 or quads) - first) * 6
+      n, first = n + 1, nil
+    end
+  end
+  if n > 0 then Voxel3D.drawRanges(runs, n, m, sheet, nil, pull) end
+  for i = 1, count do
+    local r = list[i]
+    if r.card then
+      runs[1], runs[2] = r.q0 * 6 + 1, r.qn * 6
+      Voxel3D.drawRanges(runs, 1, m, r.card.image, nil, pull)
+    end
+  end
+  m:setDrawRange(1, quads * 6)
+end
+
 function Actors.draw(pull)
   if vesselCount > 0 then
     local _, player = Actors.player()
@@ -878,7 +968,11 @@ function Actors.draw(pull)
   end
   local m, n = Actors.build()
   if not m then return 0 end
-  Voxel3D.draw(m, sheet, nil, pull)
+  if cards > 0 then
+    drawWithCards(m, pull)
+  else
+    Voxel3D.draw(m, sheet, nil, pull)
+  end
   local balls = 0
   for i = 1, n do
     local r = list[i]
@@ -903,6 +997,12 @@ function Actors.drawGhost(pull)
       Voxel3D.draw(mesh, sheet, nil, pull)
       first, calls = nil, calls + 1
     end
+    if r and r.card then
+      if calls == 0 then Voxel3D.beginGhost(Actors.XRAY_COLOR, Actors.XRAY_ALPHA) end
+      mesh:setDrawRange(r.q0 * 6 + 1, r.qn * 6)
+      Voxel3D.draw(mesh, r.card.image, nil, pull)
+      calls = calls + 1
+    end
   end
   if calls > 0 then
     Voxel3D.endGhost()
@@ -916,7 +1016,7 @@ function Actors.blobs()
   local eps = Voxel3D.BLOB_EPS
   for i = 1, count do
     local r = list[i]
-    if r.kind == "player" or r.kind == "npc" or r.kind == "ball" then
+    if r.kind == "player" or r.kind == "npc" or r.kind == "ball" or r.kind == "card" and r.card.shadow then
       local x, z = Voxel3D.blobPosition(r.wx - 8, r.wz - 16)
       SpriteBillboards.blobAdd(x + 8, r.gy + eps, z + 8 + (r.gz or r.gy))
     end
