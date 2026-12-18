@@ -33,6 +33,7 @@ local modules = {
   DayNight = { blobAlpha = noop, tint = noop, isCanopy = noop },
   MapAtmos = { fogFor = noop },
   Voxel3D = { setEdge = noop, setEdgeBox = noop, beginScene = noop },
+  ActorCards = { of = noop },
 }
 local scene = assert(loadfile(root .. "/lib/VoxelScene.lua"))({
   generation = 2, require = function(name) return modules[name] or {} end,
