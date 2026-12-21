@@ -3,6 +3,7 @@ local md5 = V.require("CacheIdentity").md5
 local Store = {}
 
 local LINE = "([%w/%.]+) (%d+) (%x+)(p?)\n"
+local JOURNAL = "(%x+) (%w+) (%x+)\n"
 
 local function body(cache, path)
   local old = cache:read(path)
@@ -23,6 +24,32 @@ function Store.open(cache, game, revision, catalog, shared)
   end
   local function blobPath(kind, digest)
     return poolRoot .. kind .. "/" .. digest:sub(1, 2) .. "/" .. digest .. ".bin"
+  end
+  local function journalPath(other)
+    return poolRoot .. "journal/" .. other
+  end
+  local journal
+  local function loadJournal()
+    if not journal then
+      journal = { text = cache:read(journalPath(game)) or "", set = {} }
+      for rev, _, digest in journal.text:gmatch(JOURNAL) do journal.set[rev .. digest] = true end
+    end
+    return journal
+  end
+  local function saveJournal(text, other)
+    local path = journalPath(other or game)
+    if text == "" then
+      if cache:read(path) then cache:delete(path) end
+    else
+      assert(cache:write(path, text))
+    end
+  end
+  local function record(kind, digest)
+    local j = loadJournal()
+    if j.set[sharedRevision .. digest] then return end
+    j.set[sharedRevision .. digest] = true
+    j.text = j.text .. sharedRevision .. " " .. kind .. " " .. digest .. "\n"
+    saveJournal(j.text)
   end
   local function where(path, digest)
     digest = digest or pooled[path]
@@ -60,6 +87,7 @@ function Store.open(cache, game, revision, catalog, shared)
     local head = signatures[path] or signature
     local raw = head .. md5(blob) .. blob
     local target = where(path)
+    if pooled[path] then record(path:match("^%w+"), pooled[path]) end
     assert(cache:write(target, raw))
     local back = cache:read(target)
     if back == raw then return #raw end
@@ -130,6 +158,46 @@ function Store.open(cache, game, revision, catalog, shared)
     end
     return keep
   end
+  local function listed()
+    local keep = {}
+    for _, other in ipairs(shared.siblings) do
+      for _, list in ipairs({ "index", "targets" }) do
+        lines(body(cache, "full/" .. other .. "/" .. list), function(_, _, head, isPooled)
+          if isPooled then keep[head] = true end
+        end)
+      end
+    end
+    return keep
+  end
+  local function settle(partial)
+    local j = loadJournal()
+    if j.text == "" then return end
+    local current, rest = {}, {}
+    for path in pairs(files) do
+      if pooled[path] then current[pooled[path]] = true end
+    end
+    local keep = not partial and listed()
+    if keep then
+      for _, other in ipairs(shared.siblings) do
+        if other ~= game then
+          for rev, _, digest in (cache:read(journalPath(other)) or ""):gmatch(JOURNAL) do
+            if rev == sharedRevision then keep[digest] = true end
+          end
+        end
+      end
+    end
+    for rev, kind, digest in j.text:gmatch(JOURNAL) do
+      if partial then
+        if not (rev == sharedRevision and current[digest]) then
+          rest[#rest + 1] = rev .. " " .. kind .. " " .. digest .. "\n"
+        end
+      elseif not (current[digest] or keep[digest]) then
+        cache:delete(blobPath(kind, digest))
+      end
+    end
+    journal = nil
+    saveJournal(table.concat(rest))
+  end
   function store.finish(partial)
     if partial then
       local byPath = {}
@@ -142,6 +210,7 @@ function Store.open(cache, game, revision, catalog, shared)
       table.sort(list)
       local text = header .. table.concat(list)
       if read("targets") ~= text then write("targets", text) end
+      if shared then settle(true) end
       return
     end
     local list, current = {}, {}
@@ -170,6 +239,34 @@ function Store.open(cache, game, revision, catalog, shared)
       end
     end
     if cache:read(root .. "targets") then cache:delete(root .. "targets") end
+    if shared then settle(false) end
+  end
+  local function prune(step)
+    local keep
+    local everyone = { game }
+    for _, other in ipairs(shared.siblings) do
+      if other ~= game then everyone[#everyone + 1] = other end
+    end
+    for _, other in ipairs(everyone) do
+      local text = cache:read(journalPath(other))
+      if text then
+        local rest, stale = {}, false
+        for rev, kind, digest in text:gmatch(JOURNAL) do
+          if rev == sharedRevision then
+            rest[#rest + 1] = rev .. " " .. kind .. " " .. digest .. "\n"
+          else
+            stale = true
+            keep = keep or listed()
+            if not keep[digest] then cache:delete(blobPath(kind, digest)) end
+          end
+        end
+        if stale then
+          saveJournal(table.concat(rest), other)
+          if step then step() end
+        end
+      end
+    end
+    journal = nil
   end
   function store.migrate(step)
     local n = 0
@@ -184,6 +281,7 @@ function Store.open(cache, game, revision, catalog, shared)
         cache:delete(root .. legacy)
       end
     end
+    if shared then prune(step) end
     return n
   end
   return store

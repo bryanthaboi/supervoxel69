@@ -341,6 +341,7 @@ FAN_CLUB_ROOM = dict(name="vermilion_fan_club_room", rect=(0, 0, 12, 12),
                          pieces=own_shell(fan_club_room())))
 
 TOWER_FLOOR = ("6a9c6a", "5a835a", "83ac83")
+TOWER_SHADE = ("527b52", "416a41")
 TOWER_SIDE = (176, 0, 192, 32)
 TOWER_STEPS = [(2, 3, 128), (3, 4, 96), (4, 5, 80), (5, 7, 64), (7, 9, 48), (9, 14, 32),
                (14, 16, 48), (16, 18, 64), (18, 19, 80), (19, 20, 96), (20, 21, 128)]
@@ -362,6 +363,15 @@ def grave(name, x, y):
     return piece(name, [(x * 16, y * 16 + 1, x * 16 + 16, y * 16 + 16)], 10, leave=TOWER_FLOOR, solid=True)
 
 
+def step_grave(floor):
+    art = LayoutArt("LAYOUT_POKEMON_TOWER_%dF" % floor)
+    mt = {2: 0x2D6, 4: 0x2DA}[floor]
+    x, y = next((x, y) for y in range(art.h) for x in range(art.w) if art.blocks[y * art.w + x] & 0x3FF == mt)
+    x0, y0 = x * 16, y * 16
+    return piece("grave_step", [[(x0, y0 + 1), (x0 + 16, y0 + 1), (x0 + 16, y0 + 16), (x0 + 2, y0 + 9), (x0, y0 + 9)]],
+                 10, leave=TOWER_FLOOR + TOWER_SHADE, solid=True, when=(x, y, mt))
+
+
 def tower_graves(floor):
     art = LayoutArt("LAYOUT_POKEMON_TOWER_%dF" % floor)
 
@@ -370,7 +380,7 @@ def tower_graves(floor):
                 if art.blocks[y * art.w + x] & 0x3FF == mt and (x, y) not in taken]
     if floor == 2:
         source, name, ids = (4, 13), "grave", (0x291, 0x293, 0x2D8, 0x2D9)
-        out = [grave(name, *source)]
+        out = [grave(name, *source), step_grave(2)]
     else:
         source, name, ids = (3, 13), "grave_gold", (0x289, 0x2DC, 0x2DD)
         out = [dict(grave(name, *source), at=cells(ids[0], source))]
@@ -394,7 +404,7 @@ TOWER_ROOMS = [
                          plan=[(240, 197), (336, 197), (336, 208), (256, 208), (256, 272), (240, 272)])]),
     tower_room(2, tower_graves(2)),
     tower_room(3, []),
-    tower_room(4, []),
+    tower_room(4, [step_grave(4)]),
     tower_room(5, []),
     tower_room(6, []),
     tower_room(7, tower_graves(7) + [piece("statue_w", [(128, 36, 144, 96)], 40, leave=TOWER_FLOOR, solid=True),

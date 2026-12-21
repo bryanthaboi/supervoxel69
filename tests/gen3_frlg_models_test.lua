@@ -545,7 +545,7 @@ do
   check(p and lo == 0 and hi == 6 * Models.POS_Q, "One Island network machine stands its full six tiles, side frames included")
 end
 
-local graves = { [2] = 84, [3] = 60, [4] = 61, [5] = 58, [6] = 74, [7] = 145 }
+local graves = { [2] = 85, [3] = 60, [4] = 62, [5] = 58, [6] = 74, [7] = 145 }
 for f = 2, 7 do
   local key = byName["LAYOUT_POKEMON_TOWER_" .. f .. "F"]
   local P = key and Models.parse(Models.blob(key))
@@ -557,6 +557,11 @@ for f = 2, 7 do
 end
 check(placedAt("LAYOUT_POKEMON_TOWER_2F", 9, 9, 1) and placedAt("LAYOUT_POKEMON_TOWER_2F", 9, 2, 1)
   and placedAt("LAYOUT_POKEMON_TOWER_7F", 2, 11, 1), "2F rows and 7F gold edge graves are modelled")
+for f, mt in pairs({ [2] = 0x2D6, [4] = 0x2DA }) do
+  local p = placeOf("LAYOUT_POKEMON_TOWER_" .. f .. "F", 2, 8, 1, 1)
+  check(p and p.when == mt and p.whenX == 0 and p.whenY == 0,
+    ("Pokemon Tower %dF grave under the stairwell rail at 2,8 is modelled on its own drawing"):format(f))
+end
 
 for _, c in ipairs({ { "LAYOUT_VERMILION_CITY", 35, 21 }, { "LAYOUT_VERMILION_CITY", 22, 34 },
     { "LAYOUT_SSANNE_EXTERIOR", 31, 3 } }) do

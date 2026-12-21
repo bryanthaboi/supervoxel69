@@ -525,7 +525,7 @@ def match_places(rs, em, dx, dy, places, look_rs, look_em):
     return verdicts
 
 
-def rs_transfer_models(em_tree, em_ts, rs_ts, ems, moves, entries):
+def rs_transfer_models(em_tree, em_ts, rs_ts, ems, moves, entries, extra=(None, {})):
     import e3ds_export
     import e3ds_models as M
     B = M.read_buildings(os.path.join(em_tree.rstrip("/") + "_cards", "3ds_port", "romfs", "voxel", "buildings.bin"))
@@ -585,8 +585,14 @@ def rs_transfer_models(em_tree, em_ts, rs_ts, ems, moves, entries):
                 raise SystemExit("e3ds_rs_alias: %s page texels %s have no Ruby/Sapphire source on a shown model" % (
                     rs["name"], sorted(read)[:8]))
             clear[rs["key"]] = left
-        models[rs["key"]] = zlib.compress(rebuild(blob, kept, rs["w"], rs["h"]), 9)
-        pages[rs["key"]] = zlib.compress(blob[:12] + M.section(b"PAGE", struct.pack("<HH", pw, ph) + prog), 9)
+        body = rebuild(blob, kept, rs["w"], rs["h"])
+        page = blob[:12] + M.section(b"PAGE", struct.pack("<HH", pw, ph) + prog)
+        if rs["key"] in extra[1]:
+            import rs_models as own_models
+            body, page, _ = own_models.stack(body, page, extra[0], extra[1][rs["key"]], pair)
+            log.append("%s %s own %d" % (rs["name"], rs["key"], len(extra[1][rs["key"]])))
+        models[rs["key"]] = zlib.compress(body, 9)
+        pages[rs["key"]] = zlib.compress(page, 9)
     return models, pages, clear, log
 
 
@@ -736,8 +742,13 @@ def main():
             rs["key"] = em["key"]
     hides, pages, clear = rs_models(em_tree, em_ts, rs_ts, em_layouts(em_tree), layouts, alias,
                                     {k: set(v) for k, v in diffs.items()})
+    import rs_models as own_models
+    extra = own_models.own(em_tree, rs_root)
     moved, moved_pages, moved_clear, moved_log = rs_transfer_models(em_tree, em_ts, rs_ts, em_layouts(em_tree), own,
-                                                                    entries)
+                                                                    entries, extra)
+    lost = sorted(set(extra[1]) - set(moved))
+    if lost:
+        raise SystemExit("e3ds_rs_alias: Ruby/Sapphire models for %s have no transfer models file" % ", ".join(lost))
     pages.update(moved_pages)
     clear.update(moved_clear)
     out_dir = os.path.dirname(out_path)

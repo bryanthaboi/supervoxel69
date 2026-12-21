@@ -36,16 +36,21 @@ local Models, ModelTex = V.gen3("Models"), V.gen3("ModelTex")
 local towns = {
   { "Oldale", "76abf1fcc84209f9add8852d6ce4ae1c", 4 },
   { "Rustboro", "6c53dc7e22b64f2343721bd5056b13db", 68 },
-  { "Slateport", "3d007785dae1739fa74ea873e5ef7b24", 129 },
-  { "Fallarbor", "e90d53d3df58b7252763331d180f8252", 8 },
-  { "Verdanturf", "1a380cbbe472e96a33ab3c74823808f2", 9 },
-  { "Mossdeep", "a334f13a04e1846c2fe02050525e2718", 22 },
+  { "Slateport", "3d007785dae1739fa74ea873e5ef7b24", 130, "48e16fc81150df812db8a97b9f4e2d17" },
+  { "Fallarbor", "e90d53d3df58b7252763331d180f8252", 9, "cafe56b931a5e581084a216b033be78c" },
+  { "Verdanturf", "1a380cbbe472e96a33ab3c74823808f2", 10, "51d77ca330137dcd14cb62b3614f78b5" },
+  { "Mossdeep", "a334f13a04e1846c2fe02050525e2718", 24, "fd01c7ec90b7ed312bc12b5f93fc7837" },
 }
+local emH = {}
 local parsed = {}
 for _, t in ipairs(towns) do
   local blob = Models.blob(t[2])
   local M = blob and Models.parse(blob)
   parsed[t[1]] = M
+  if t[4] then
+    local em = Models.parse(Models.blob(t[4]) or "")
+    emH[t[1]] = em and em.pageH
+  end
   check(M and #M.places == t[3], ("%s has %d Ruby/Sapphire building placements (%s)"):format(t[1], t[3],
     tostring(M and #M.places)))
   local page = ModelTex.pageBlob(t[2])
@@ -63,9 +68,34 @@ check(moss and moss.w == 80 and moss.h == 40, "Mossdeep models carry the R/S map
 check(at(moss, 27, 13) ~= nil, "Mossdeep keeps the Pokemon Center")
 check(at(moss, 66, 21) ~= nil and at(moss, 66, 22) == nil, "Mossdeep house 2 sits one row up, where R/S draws it")
 check(at(moss, 60, 2) == nil, "the Emerald Space Center is not placed on R/S Mossdeep")
-check(at(moss, 35, 20) == nil, "the Emerald Game Corner is not placed on R/S Mossdeep")
-check(at(parsed.Fallarbor, 6, 3) == nil and at(parsed.Verdanturf, 1, 3) == nil,
-  "the Emerald Battle Tents are not placed where R/S has its contest halls")
+
+local function topV(M, p)
+  local mesh, low = p.model.mesh, math.huge
+  for i = 0, mesh.nv - 1 do
+    local v = Models.u16(M.blob, mesh.verts + i * 11 + 8)
+    if v >= 32768 then v = v - 65536 end
+    low = math.min(low, v / 32)
+  end
+  return p.oy + low
+end
+
+local function own(town, x, y, w, h)
+  local p = at(parsed[town], x, y)
+  return p ~= nil and p.model.w == w and p.model.h == h and emH[town] ~= nil
+    and topV(parsed[town], p) >= emH[town]
+end
+check(at(parsed.Fallarbor, 6, 3) == nil or topV(parsed.Fallarbor, at(parsed.Fallarbor, 6, 3)) >= (emH.Fallarbor or 0),
+  "the Emerald Battle Tent is not placed where R/S Fallarbor has its contest hall")
+check(at(parsed.Verdanturf, 1, 3) == nil, "the Emerald Battle Tent is not placed on R/S Verdanturf")
+check(own("Mossdeep", 60, 6, 9, 8), "R/S Mossdeep has its own Space Center office block, textured from R/S art")
+check(own("Mossdeep", 35, 20, 5, 5), "R/S Mossdeep has its own Game Corner, textured from R/S art")
+check(own("Slateport", 8, 8, 5, 5) and own("Fallarbor", 6, 3, 5, 5) and own("Verdanturf", 2, 3, 5, 5),
+  "the three R/S contest halls stand as models textured from R/S art")
+check(at(moss, 35, 20) and #(function()
+  local n = {}
+  for _, p in ipairs(moss.places) do if p.x == 35 and p.y == 20 then n[#n + 1] = p end end
+  return n
+end)() == 1, "only the R/S Game Corner stands at Mossdeep 35,20")
 check(at(parsed.Verdanturf, 0, 11) and at(parsed.Verdanturf, 16, 12) and at(parsed.Verdanturf, 8, 11),
   "Verdanturf keeps the three houses whose door metatiles Emerald redrew")
 
