@@ -75,7 +75,6 @@ ActorCards = assert(loadfile(ROOT .. "/lib/ActorCards.lua"))(V)
 local exports = ActorCards.exports()
 local Actors = assert(loadfile(ROOT .. "/gen3/Actors.lua"))(V)
 
--- art: a 256 x 128 sheet; a 64 x 64 frame at (64, 0), feet at (32, 60), half size
 local function image(w, h) return { getDimensions = function() return w, h end } end
 local function quad(x, y, w, h) return { getViewport = function() return x, y, w, h end } end
 local art = image(256, 128)
@@ -92,8 +91,6 @@ package.loaded["src.core.game3.objects"] = false
 package.loaded["src.core.game3.collision"] = false
 package.loaded["src.core.game3.ow_sprites"] = false
 
--- the field: the player, then a mod's actor at map (128, 96): its billboard point first, as
--- the engine's pushBillboard does, then its draw hands over the card
 local CAM_X, CAM_Y = 16, 32
 local actor = { x = 128, y = 96 }
 local during, taken, bad, offView
@@ -195,7 +192,6 @@ Actors.blobs()
 check(blobs == 1, "a card with shadow = false casts none")
 spec.shadow = nil
 
--- (with LuaJIT's compiler off: the traces it records count as allocated memory too)
 local function captures(k)
   local jitOn = jit and jit.status()
   if jitOn then jit.off() end
@@ -225,7 +221,6 @@ end
 local okErr = pcall(Actors.capture, {}, 240, 160, CAM_X, CAM_Y)
 check(not okErr and exports.capturing() == false, "a capture that fails still ends capturing")
 
--- Gen 1 and 2: an entity's voxelCard
 local e = { voxelCard = function(self) return { image = art, quad = quad(0, 64, 32, 32), scale = 2 } end }
 local ec = ActorCards.of(e, {})
 check(ec and ec.left == 32 and ec.right == 32 and ec.up == 64 and ec.down == 0 and near(ec.v0, 0.5),

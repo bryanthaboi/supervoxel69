@@ -246,5 +246,4 @@ end
 
 mod.exports.version = mod.version
 mod.exports.lib = V
--- other mods' own cards for their actors (lib/ActorCards.lua, README "For mod authors")
 mod.exports.actors = V.require("ActorCards").exports()

@@ -174,8 +174,6 @@ local function standing(wx, wy, draw, a, b, c)
   love.graphics.pop()
 end
 
--- a card another mod hands over for the actor it is drawing (lib/ActorCards.lua): its own art
--- stood up at its own size, in the record its billboard point claimed (or a new one)
 local scratchCard = {}
 local CARD_FIELDS = { "image", "u0", "u1", "v0", "v1", "left", "right", "up", "down", "shadow" }
 function Actors.card(spec)
@@ -832,7 +830,6 @@ function Actors.build()
     local r = list[i]
     local c = r.card
     if c then
-      -- (a card: strips about 4 map px tall, over the whole frame)
       cards = cards + 1
       r.q0, r.qn = q, min(Actors.STRIPS, max(1, ceil((c.up + c.down) / 4)))
     else
@@ -937,7 +934,6 @@ function Actors.player()
   return nil
 end
 
--- with cards: the sheet's records in one call, then each card with its own art
 local runs = {}
 local function drawWithCards(m, pull)
   local n, first = 0, nil

@@ -260,7 +260,6 @@ end
 
 VoxelScene.drawEntity = drawEntity
 
--- an entity's own card (lib/ActorCards.lua): its art at its size, mirrored in the card itself
 local function drawCard(p, i)
   local mesh = ActorCards.billboard(i, p.card)
   if not mesh then return false end
