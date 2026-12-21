@@ -25,6 +25,7 @@ end
 local jobs, busy, complete = 0, false, false
 local pool = {}
 function pool.capacity() return busy and 0 or 1 end
+pool.working = yes
 function pool.submit(cmd)
   local ts = assert(Native._pairs.room, "submitted an evicted atlas")
   assert(cmd.atlas.imageData == ts.imageData and not ts.imageData.released, "stale lower layer")
@@ -39,7 +40,7 @@ function pool.poll()
   return { { gen = jobs, kind = "done", mapId = "ROOM", blob = "mesh" } }
 end
 
-local store = { restore = noop, finish = noop, write = noop }
+local store = { restore = noop, finish = noop, write = noop, migrate = noop }
 function store.read(kind)
   if kind == "tree" then return "1 1 pixels" end
 end
@@ -48,7 +49,7 @@ love.data = { decompress = noop }
 local modules = {
   WorkerPool = pool, QualityMode = { onLevel = noop }, TerrainAtlas = { invalidate = noop },
   ChunkMesher = { threaded = yes, invalidate = noop, treeTier = one, borderRadius = one },
-  MeshCache = { moduleDirs = noop, treeHash = one }, FullStore = { open = function() return store end },
+  MeshCache = { moduleDirs = noop, treeHash = one, POOLS = {} }, FullStore = { open = function() return store end },
   Derive = { resetCache = noop }, Windows = { resetMasks = noop }, ModelTex = { resetPages = noop, drain = noop },
   Scene = { reset = noop, source = { prepare = function(map) return { mapId = map.id } end } },
   Snapshot = { indoor = yes, tileset = tileset, build = function()

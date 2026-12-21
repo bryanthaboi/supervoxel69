@@ -232,6 +232,30 @@ prints = {}
 build.paused = true
 assert(Loading.draw(1920, 1080, ctx, false, build))
 assert(prints[2][1] == "ENTER RESUME" and prints[3][1] == "PAUSED")
+prints = {}
+local failed = { error = "mods/supervoxel69/lib/FullCache.lua:462: geometry workers unavailable: .../x/drv.lua:53: boom",
+  current = "FOUR_ISLAND", done = 0, total = 50 }
+assert(Loading.draw(1920, 1080, ctx, false, failed))
+assert(prints[1][1] == "GEOMETRY WORKERS UNAVAILABLE: BOOM", "the cover heading is not the failure reason: " .. prints[1][1])
+assert(prints[3][1] == "CACHE FAILED")
+prints = {}
+failed.error = ("x"):rep(400)
+assert(Loading.draw(320, 288, ctx, false, failed))
+assert(#prints[1][1] * 8 <= 320 - 16, "a long failure reason ran off the screen")
+prints = {}
+ui.unitW = 240
+failed.error = "mods/supervoxel69/lib/FullCache.lua:465: geometry workers unavailable: .../drv.lua:53: simulated: cannot create thread"
+assert(Loading.draw(390, 844, ctx, false, failed))
+ui.unitW = nil
+local heading = {}
+for i = 1, 3 do
+  local line = prints[i][1]
+  if line == "CACHE FAILED" or line == "ENTER RETRY" then break end
+  assert(#line * 8 <= 240, "a heading line is wider than the face can print: " .. line)
+  heading[#heading + 1] = line
+end
+assert(table.concat(heading, " ") == "GEOMETRY WORKERS UNAVAILABLE: SIMULATED: CANNOT CREATE THREAD",
+  "the failure reason was cut on a phone: " .. table.concat(heading, " | "))
 V.source = nil
 frame()
 assert(Loading.percent() >= 0)
@@ -264,6 +288,16 @@ do
   assert(Loading.draw(1920, 1080, ctx, false, { current = "FR_ROUTE_1", done = 1, total = 2 }))
   assert(#stack == 0 and bound == outerCanvas, "a clean cover leaves the stack and canvas as it found them")
   V.source = nil
+end
+
+do
+  V.source = { loadingUi = ui }
+  local width = ui.width
+  ui.width = function(text) return #text * 8, nil end
+  local ok, out = pcall(Loading.draw, 1920, 1080, ctx, false, { current = "PALLET_TOWN", done = 1, total = 2 })
+  ui.width = width
+  V.source = nil
+  assert(ok and out, "a width hook that returns a trailing nil broke the build screen: " .. tostring(out))
 end
 
 Loading.invalidate()

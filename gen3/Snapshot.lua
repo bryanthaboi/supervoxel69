@@ -194,7 +194,7 @@ function Snapshot.deriveInputs(def, L, W, H, pair, MB, Interaction, id)
   local Perm = require("src.core.CollPermissions")
   local Connections = select(6, mods())
   local behaviors = Interaction.behaviors[pair] or {}
-  local bits, jump, door, cave, used = {}, {}, {}, {}, {}
+  local bits, jump, door, cave, fall, used = {}, {}, {}, {}, {}, {}
   for y = 0, H - 1 do
     for x = 0, W - 1 do
       local c = L:cellAt(x, y)
@@ -231,6 +231,7 @@ function Snapshot.deriveInputs(def, L, W, H, pair, MB, Interaction, id)
       if Derive.JUMPS[name] then jump[mid] = Derive.JUMPS[name] end
       if name:find("DOOR") and name ~= "CAVE_DOOR" then door[mid] = true end
       if name == "CAVE_DOOR" then cave[mid] = true end
+      if name == "WATERFALL" then fall[mid] = true end
     end
   end
   local game = session.game
@@ -256,20 +257,22 @@ function Snapshot.deriveInputs(def, L, W, H, pair, MB, Interaction, id)
   table.sort(sk2)
   local sides = {}
   for _, c in ipairs(Connections.each(def)) do sides[c.dir] = true end
-  local out = { cellBits = table.concat(bits), jump = jump, door = door, cave = cave, sides = sides, signCells = signs, edge = edge }
+  local out = { cellBits = table.concat(bits), jump = jump, door = door, cave = cave, fall = fall, sides = sides, signCells = signs, edge = edge }
   local v = require("src.core.GameVersion").get()
   out.wideHouses = v == "firered" or v == "leafgreen"
   local jk, dk = {}, {}
   for mid, d in pairs(jump) do jk[#jk + 1] = mid .. "=" .. d[1][1] .. d[1][2] .. #d end
   for mid in pairs(door) do dk[#dk + 1] = mid end
-  local ck = {}
+  local ck, fk = {}, {}
   for mid in pairs(cave) do ck[#ck + 1] = mid end
+  for mid in pairs(fall) do fk[#fk + 1] = mid end
   table.sort(ck)
+  table.sort(fk)
   table.sort(jk)
   table.sort(dk)
   local sk = (sides.north and "n" or "") .. (sides.south and "s" or "") .. (sides.west and "w" or "") .. (sides.east and "e" or "")
   out.key = md5(table.concat({ "derive", Derive.revision(), E3ds.key(L), out.cellBits, table.concat(jk, ","),
-    table.concat(dk, ",") .. ";" .. table.concat(ck, ","), sk, tostring(pair), table.concat(sk2, ","), tostring(out.wideHouses), table.concat(ek, ",") }, "|"))
+    table.concat(dk, ",") .. ";" .. table.concat(ck, ","), sk, tostring(pair), table.concat(sk2, ","), tostring(out.wideHouses), table.concat(ek, ","), table.concat(fk, ",") }, "|"))
   return out
 end
 
@@ -288,7 +291,16 @@ function Snapshot.fixesFor(mapId)
   local v = require("src.core.GameVersion").get()
   local family = (v == "firered" or v == "leafgreen") and "frlg" or "rse"
   local name = tostring(mapId):gsub("^SEVII_", ""):gsub("^%u%u_", "")
-  return V.read("gen3/fixes/" .. family .. "/" .. name .. ".txt")
+  return V.read and V.read("gen3/fixes/" .. family .. "/" .. name .. ".txt") or nil
+end
+
+function Snapshot.extendFixes(mapId)
+  local out = {}
+  for line in (Snapshot.fixesFor(mapId) or ""):gmatch("[^\r\n]+") do
+    local side = line:match("^%s*extend%s+(%a+)%s*$")
+    if side == "north" or side == "south" or side == "west" or side == "east" then out[side] = true end
+  end
+  return out
 end
 
 function Snapshot.signFixes(mapId)
@@ -379,6 +391,7 @@ function Snapshot.build(game, mapId, R, lazy)
     return false
   end
   local fill = Snapshot.border(L, ts)
+  local extend = Snapshot.extendFixes(mapId)
   local mids, ring, parts = {}, {}, {}
   for j = 0, h - 1 do
     local cy = j - R
@@ -391,6 +404,10 @@ function Snapshot.build(game, mapId, R, lazy)
         m = L:cellAt(cx, cy).mid
       elseif open and fill ~= false and not covered(cx, cy) then
         m = fill and fill.mids[cy % fill.h * fill.w + cx % fill.w + 1] or L:midAt(cx, cy)
+        local ex, ey = math.max(0, math.min(W - 1, cx)), math.max(0, math.min(H - 1, cy))
+        if (cy < 0 and extend.north) or (cy >= H and extend.south) or (cx < 0 and extend.west) or (cx >= W and extend.east) then
+          m = L:cellAt(ex, ey).mid
+        end
         ring[k] = true
       end
       mids[k] = m

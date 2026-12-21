@@ -98,7 +98,18 @@ def with_parts(spec, extra):
     return spec
 
 
-def canopy(name, x0, x1, zw, vt, vb, t=4, posts=()):
+class Lifted:
+    def __init__(self, part, dz, dy):
+        self.part, self.name, self.dz, self.dy = part, part.name, dz, dy
+
+    def emit(self, mesh):
+        tmp = kit.Mesh()
+        kit.emit_prism(tmp, self.part)
+        for tri, shade, tag in tmp.tris:
+            mesh.tri(*[(p[0], p[1] + self.dy, p[2] + self.dz) + tuple(p[3:]) for p in tri], shade, tag)
+
+
+def canopy(name, x0, x1, zw, vt, vb, t=4, posts=(), lift=None):
     d = (vb - vt - t) / 2.0
     zf = zw + d
     y_hi, y_ft, y_lo = zw - vt, zf - (vb - t), zf - vb
@@ -106,6 +117,9 @@ def canopy(name, x0, x1, zw, vt, vb, t=4, posts=()):
     out = [Prism(name, x0, x1, [(zf, y_lo), (zf, y_ft), (zw, y_hi), (zw, y_lo)],
                  edges={0: Proj(vb - t, vb), 1: Proj(vt, vb - t), 3: Proj(vb - 1, vb)}, skip=(2,),
                  caps=[Band(y_lo, y_hi + 1, end, zf)])]
+    if lift:
+        out = [Lifted(part, *lift) for part in out]
+        y_lo += lift[1]
     for i, (pa, pb, foot) in enumerate(posts):
         post = Tile(pa, vb, pb, foot, top=y_lo)
         out.append(Prism("%s_post_%d" % (name, i), pa, pb, [(zf, 0), (zf, y_lo), (zf - 2, y_lo), (zf - 2, 0)],
@@ -247,8 +261,9 @@ def gym(name, layout, x, y, w, ground):
 
 def dock_canopy(name, rect, curbs=False, layout=VERMILION, cell_ground=None):
     spec = dict(name=name, layout=layout, rect=rect, ground=[0x1c1, 0x2ec],
-                parts=lambda: canopy("canopy", 1, 47, 38.5, 12, 32, t=5, posts=[(2, 4, 46), (44, 46, 46)]),
-                exact=[(1, 12, 47, 32)], owned=own(3, 3))
+                parts=lambda: canopy("canopy", 1, 47, 38.5, 12, 32, t=5, posts=[(2, 4, 46), (44, 46, 46)],
+                                     lift=(10, 20)),
+                exact=[(2, 32, 4, 46), (44, 32, 46, 46)], owned=own(3, 3), walk_under=True)
     if curbs:
         spec["cell_ground"] = {(i, j): t for i, t in enumerate((0x1c0, 0x1c1, 0x1c2)) for j in range(3)}
     if cell_ground:
@@ -347,13 +362,24 @@ def grave(name, x, y):
     return piece(name, [(x * 16, y * 16 + 1, x * 16 + 16, y * 16 + 16)], 10, leave=TOWER_FLOOR, solid=True)
 
 
-GOLD_ROWS = {4: (8, 15), 5: (6, 7, 8, 15, 16, 17), 6: (5, 6, 7, 8, 14, 15, 16, 17, 18),
-             7: (4, 5, 6, 7, 15, 16, 17, 18, 19), 8: (4, 5, 6, 16, 17, 18, 19),
-             11: (3, 4, 5, 6, 16, 17, 18, 19, 20), 12: (3, 4, 5, 6, 7, 15, 16, 17, 18, 19),
-             13: (3, 4, 5, 6, 7, 8, 9, 13, 14, 15, 16, 17, 18, 19),
-             14: (4, 5, 6, 7, 8, 9, 13, 14, 15, 16, 17, 18), 15: (5, 6, 7, 8, 14, 15, 16, 17),
-             16: (6, 7, 8, 14, 15, 16)}
-GOLD_GRAVES = [(x, y) for y, xs in sorted(GOLD_ROWS.items()) for x in xs if (x, y) != (3, 13)]
+def tower_graves(floor):
+    art = LayoutArt("LAYOUT_POKEMON_TOWER_%dF" % floor)
+
+    def cells(mt, *taken):
+        return [(x, y) for y in range(art.h) for x in range(art.w)
+                if art.blocks[y * art.w + x] & 0x3FF == mt and (x, y) not in taken]
+    if floor == 2:
+        source, name, ids = (4, 13), "grave", (0x291, 0x293, 0x2D8, 0x2D9)
+        out = [grave(name, *source)]
+    else:
+        source, name, ids = (3, 13), "grave_gold", (0x289, 0x2DC, 0x2DD)
+        out = [dict(grave(name, *source), at=cells(ids[0], source))]
+        ids = ids[1:]
+    for mt in ids:
+        rest = cells(mt, source)
+        if rest:
+            out.append(dict(grave("%s_%x" % (name, mt), *rest[0]), at=rest[1:]))
+    return out
 
 
 def tower_room(floor, extra):
@@ -366,14 +392,13 @@ def tower_room(floor, extra):
 TOWER_ROOMS = [
     tower_room(1, [piece("counter", [(240, 188, 336, 208), (240, 208, 256, 272)], 9, leave=TOWER_FLOOR,
                          plan=[(240, 197), (336, 197), (336, 208), (256, 208), (256, 272), (240, 272)])]),
-    tower_room(2, [grave("grave", 4, 13)]),
+    tower_room(2, tower_graves(2)),
     tower_room(3, []),
     tower_room(4, []),
     tower_room(5, []),
     tower_room(6, []),
-    tower_room(7, [piece("grave_gold", [(48, 209, 64, 224)], 10, leave=TOWER_FLOOR, solid=True, at=GOLD_GRAVES),
-                   piece("statue_w", [(128, 36, 144, 96)], 40, leave=TOWER_FLOOR, solid=True),
-                   piece("statue_e", [(208, 36, 224, 96)], 40, leave=TOWER_FLOOR, solid=True)]),
+    tower_room(7, tower_graves(7) + [piece("statue_w", [(128, 36, 144, 96)], 40, leave=TOWER_FLOOR, solid=True),
+                                     piece("statue_e", [(208, 36, 224, 96)], 40, leave=TOWER_FLOOR, solid=True)]),
 ]
 
 GYM_FLOOR = ("cdc57b", "a4a462", "bdb46a", "dede94")

@@ -322,9 +322,16 @@ check(placedAt("LAYOUT_VERMILION_CITY", 35, 21, 3) and placedAt("LAYOUT_VERMILIO
   and Models.cellAt(byName.LAYOUT_VERMILION_CITY, 36, 22),
   "Vermilion pier and harbor canopies stand as models over the walkway")
 local verm = Models.parse(Models.blob(byName.LAYOUT_VERMILION_CITY))
+local function roofTop(P, p)
+  local high = 0
+  for i = 0, p.model.mesh.nv - 1 do
+    high = math.max(high, s16(P.blob, p.model.mesh.verts + i * 11 + 2))
+  end
+  return high * 16 / Models.POS_Q
+end
 local pierRoof = false
 for _, p in ipairs(verm and verm.places or {}) do
-  if p.x == 35 and p.y == 21 and p.model.top * 16 >= 20 then pierRoof = true end
+  if p.x == 35 and p.y == 21 and roofTop(verm, p) >= 20 then pierRoof = true end
 end
 check(pierRoof, "Vermilion pier canopy roof stands above the player's waist")
 check(placedAt("LAYOUT_SSANNE_EXTERIOR", 31, 3, 3) and Models.cellAt(byName.LAYOUT_SSANNE_EXTERIOR, 32, 4),
@@ -332,10 +339,10 @@ check(placedAt("LAYOUT_SSANNE_EXTERIOR", 31, 3, 3) and Models.cellAt(byName.LAYO
 local anne = byName.LAYOUT_SSANNE_EXTERIOR and Models.parse(Models.blob(byName.LAYOUT_SSANNE_EXTERIOR))
 local anneTop, pierTop
 for _, p in ipairs(anne and anne.places or {}) do
-  if p.x == 31 and p.y == 3 then anneTop = p.model.top end
+  if p.x == 31 and p.y == 3 then anneTop = roofTop(anne, p) end
 end
 for _, p in ipairs(verm and verm.places or {}) do
-  if p.x == 35 and p.y == 21 then pierTop = p.model.top end
+  if p.x == 35 and p.y == 21 then pierTop = roofTop(verm, p) end
 end
 check(anneTop ~= nil and anneTop == pierTop, "S.S. Anne canopy stands as high as the pier canopy")
 
@@ -352,6 +359,16 @@ end
 check(towerHigh * 16 >= 176 * Models.POS_Q, "Pokemon Tower's dome stands above eleven tiles")
 check(placedAt("LAYOUT_ROUTE10", 15, 72, 7) and Models.cellAt(byName.LAYOUT_ROUTE10, 18, 76),
   "Route 10 claims the Pokemon Tower's cap and dome cells")
+check(Models.solidAt ~= nil and Models.cellAt(byName.LAYOUT_ROUTE10, 18, 74)
+  and not Models.solidAt(byName.LAYOUT_ROUTE10, 18, 74),
+  "Route 10 row 74 is claimed only by the mesh-less tower twin")
+local lavFences = dofile(ROOT .. "/gen3/frlg_props.lua").sets.lavender_town.fences
+local towerRail = true
+for m = 0x2B1, 0x2B7 do
+  local f = lavFences[m]
+  towerRail = towerRail and f and f[1] == "metal" and f[2] == "EW" and f[3] == 0.5 and f[4] == 0x001
+end
+check(towerRail, "Route 10 row 74 under the Pokemon Tower is a fence on its north edge")
 local Derive = V.gen3("Derive")
 local r10 = Derive.fixes(V.read("gen3/fixes/frlg/ROUTE_10.txt"), 24, 80)
 check(r10.role[76 * 24 + 18] == Derive.ROLE.floor and r10.role[79 * 24 + 15] == Derive.ROLE.floor,
@@ -472,5 +489,103 @@ for _, s in ipairs(Models.swapsOf(byName.LAYOUT_SEVEN_ISLAND_HOUSE_ROOM1) or {})
   if s.id == 264 and s.key == byName.LAYOUT_SEVEN_ISLAND_HOUSE_ROOM1_DOOR_OPEN then open = true end
 end
 check(open, "Seven Island Room 1 swaps to its open-door layout's models")
+
+local function placeOf(layout, x, y, w, h)
+  local key = byName[layout]
+  local M = key and Models.parse(Models.blob(key))
+  for _, p in ipairs(M and M.places or {}) do
+    if p.x == x and p.y == y and p.model.w == w and (not h or p.model.h == h) then return p, M end
+  end
+end
+
+local function deepHouse(layout, x, y, w)
+  local p, M = placeOf(layout, x, y, w, 4)
+  if not p then return false end
+  local m = p.model
+  for i = 0, m.w - 1 do
+    local v = M.blob:byte(m.heights + m.w + i + 1)
+    if v == 0 or v == 255 then return false end
+  end
+  return true
+end
+for _, h in ipairs({ { "LAYOUT_TWO_ISLAND", 32, 6, 5 }, { "LAYOUT_THREE_ISLAND", 11, 9, 5 },
+    { "LAYOUT_THREE_ISLAND", 12, 16, 5 }, { "LAYOUT_TWO_ISLAND_CAPE_BRINK", 11, 13, 5 },
+    { "LAYOUT_FOUR_ISLAND", 24, 23, 5 }, { "LAYOUT_FOUR_ISLAND", 11, 10, 4 }, { "LAYOUT_SIX_ISLAND", 15, 14, 5 },
+    { "LAYOUT_SEVEN_ISLAND", 10, 6, 5 }, { "LAYOUT_SIX_ISLAND_WATER_PATH", 4, 10, 5 },
+    { "LAYOUT_SIX_ISLAND_WATER_PATH", 10, 16, 5 } }) do
+  check(deepHouse(h[1], h[2], h[3], h[4]),
+    ("%s house at %d,%d stands on its three collision rows"):format(h[1], h[2], h[3]))
+end
+
+local function minVert(p, M, axis)
+  local lo = math.huge
+  for i = 0, p.model.mesh.nv - 1 do
+    lo = math.min(lo, s16(M.blob, p.model.mesh.verts + i * 11 + axis))
+  end
+  return lo
+end
+local lab, labM = placeOf("LAYOUT_CINNABAR_ISLAND", 5, 6, 7, 4)
+check(lab and minVert(lab, labM, 4) <= Models.POS_Q, "Cinnabar lab reaches back over its first collision row")
+
+do
+  local p, M = placeOf("LAYOUT_ONE_ISLAND_POKEMON_CENTER_1F", 12, 1, 6)
+  local lo, hi = math.huge, -math.huge
+  for _, q in ipairs(M and M.places or {}) do
+    if q.x == 12 and q.model.top * 16 == 17 then
+      local mesh = q.model.mesh
+      for i = 0, mesh.nv - 1 do
+        local o = mesh.verts + i * 11
+        if s16(M.blob, o + 2) * 16 == 17 * Models.POS_Q then
+          local x = s16(M.blob, o)
+          lo, hi = math.min(lo, x), math.max(hi, x)
+        end
+      end
+    end
+  end
+  check(p and lo == 0 and hi == 6 * Models.POS_Q, "One Island network machine stands its full six tiles, side frames included")
+end
+
+local graves = { [2] = 84, [3] = 60, [4] = 61, [5] = 58, [6] = 74, [7] = 145 }
+for f = 2, 7 do
+  local key = byName["LAYOUT_POKEMON_TOWER_" .. f .. "F"]
+  local P = key and Models.parse(Models.blob(key))
+  local n = 0
+  for _, p in ipairs(P and P.places or {}) do
+    if p.model.w == 1 and p.model.h == 1 then n = n + 1 end
+  end
+  check(n == graves[f], ("Pokemon Tower %dF stands a grave on every grave cell (%d of %d)"):format(f, n, graves[f]))
+end
+check(placedAt("LAYOUT_POKEMON_TOWER_2F", 9, 9, 1) and placedAt("LAYOUT_POKEMON_TOWER_2F", 9, 2, 1)
+  and placedAt("LAYOUT_POKEMON_TOWER_7F", 2, 11, 1), "2F rows and 7F gold edge graves are modelled")
+
+for _, c in ipairs({ { "LAYOUT_VERMILION_CITY", 35, 21 }, { "LAYOUT_VERMILION_CITY", 22, 34 },
+    { "LAYOUT_SSANNE_EXTERIOR", 31, 3 } }) do
+  local p, M = placeOf(c[1], c[2], c[3], 3, 3)
+  local low = math.huge
+  for i = 0, (p and p.model.mesh.nv or 0) - 1 do
+    local o = p.model.mesh.verts + i * 11
+    local x = s16(M.blob, o) * 16 / Models.POS_Q
+    if x < 2 or x > 46 then low = math.min(low, s16(M.blob, o + 2)) end
+  end
+  check(p and low * 16 >= 32 * Models.POS_Q,
+    ("%s canopy at %d,%d clears the player's head"):format(c[1], c[2], c[3]))
+  check(p and p.model.walkUnder == true, ("%s canopy at %d,%d is walked under"):format(c[1], c[2], c[3]))
+end
+local walkedUnder = 0
+for _, key in pairs(byName) do
+  local M = Models.parse(Models.blob(key))
+  for _, m in ipairs(M and M.models or {}) do
+    if m.walkUnder then walkedUnder = walkedUnder + 1 end
+  end
+end
+check(walkedUnder == 3, ("only the three dock canopies are walked under (%d)"):format(walkedUnder))
+for _, c in ipairs({ { "LAYOUT_VERMILION_CITY", 36, 22 }, { "LAYOUT_VERMILION_CITY", 23, 35 },
+    { "LAYOUT_SSANNE_EXTERIOR", 32, 4 } }) do
+  local key = byName[c[1]]
+  local blob = key and Models.blob(key)
+  local snap = blob and { models = blob, W = 256, H = 256, modelTier = "stack", hash = "stack-tier" }
+  check(snap and Models.cellAt(key, c[2], c[3], snap),
+    ("%s canopy over %d,%d stays a model on the stack tier"):format(c[1], c[2], c[3]))
+end
 
 os.exit(failed == 0 and 0 or 1)

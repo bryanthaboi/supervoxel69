@@ -726,6 +726,14 @@ local kitchens = {
   [restaurant] = {11, cupboard=13},
 }
 
+local function walled(f)
+  return function(B, ...)
+    B.wall = (B.wall or 0) + 1
+    f(B, ...)
+    B.wall = B.wall - 1
+  end
+end
+
 local function sinkUnit(B,x)
   local draw,panel = surfaces(B,x,1),panels(B,x,1)
   local steel = B.midAt(x,1)
@@ -740,6 +748,7 @@ local function sinkUnit(B,x)
   ends(panel,steel,10,1,2,3,9,13,16,19,17,10)
   ends(panel,steel,10,1,2,3,9,13,19,22,17,15)
 end
+sinkUnit = walled(sinkUnit)
 
 local function cabinet(B,x,w,start,split,h,y)
   y = y or 0
@@ -748,6 +757,7 @@ local function cabinet(B,x,w,start,split,h,y)
   draw(0,split,w,40-split,0,w,41,41,h,0)
   ends(panel,B.midAt(x,y+math.floor((start+2)/16)),3,math.min(12,(start+2)%16),8,4,0,w,32,41,h,0)
 end
+cabinet = walled(cabinet)
 
 local function kitchen(B,k)
   sinkUnit(B,k[1])
@@ -773,12 +783,14 @@ local function copycat(B)
   draw(0,54,8,2,0,8,47,47,4,2)
   cabinet(B,3,16,14,25,19)
   cabinet(B,4,16,18,26,15)
-  local pc = surfaces(B,1,0)
-  pc(16,22,16,10,0,32,32,41,7,7)
-  pc(0,32,32,8,0,32,41,41,7,0)
-  pc(0,11,16,7,0,16,32,40,22,22)
-  pc(0,18,16,14,0,16,40,40,22,7)
-  ends(panels(B,1,0),0x100,5,12,7,3,0,16,32,40,22,7)
+  walled(function()
+    local pc = surfaces(B,1,0)
+    pc(16,22,16,10,0,32,32,41,7,7)
+    pc(0,32,32,8,0,32,41,41,7,0)
+    pc(0,11,16,7,0,16,32,40,22,22)
+    pc(0,18,16,14,0,16,40,40,22,7)
+    ends(panels(B,1,0),0x100,5,12,7,3,0,16,32,40,22,7)
+  end)(B)
 end
 
 local function dish(B,x,y,m,l,r,z,f,base,high)
@@ -936,6 +948,7 @@ local function shelves(B,x)
   ends(panels(B,x,5),0x2f5,5,0,8,4,0,32,31,42,23,0)
   for i = x,x+1 do panels(B,i,7)(0x281,0,0,16,16,0,16,0,16,.25,.25) end
 end
+shelves = walled(shelves)
 
 local function condos(B,key)
   if key == developers then
@@ -951,11 +964,13 @@ local function condos(B,key)
     books(B,2,10,6)
     books(B,3,10,6)
     for _,x in ipairs({1,4}) do
-      local panel = panels(B,x,13)
-      panel(0x281,0,0,16,16,0,16,0,16,.125,.125)
-      panel(0x2b4,4,10,8,5,4,12,13,13,5,0)
-      ends(panel,0x2b4,5,11,6,3,4,12,5,13,5,0)
-      dish(B,x,13+3/16,0x2b4,2,14,1,10,5,8)
+      walled(function()
+        local panel = panels(B,x,13)
+        panel(0x281,0,0,16,16,0,16,0,16,.125,.125)
+        panel(0x2b4,4,10,8,5,4,12,13,13,5,0)
+        ends(panel,0x2b4,5,11,6,3,4,12,5,13,5,0)
+        dish(B,x,13+3/16,0x2b4,2,14,1,10,5,8)
+      end)(B)
     end
   elseif key == lounge then
     shelves(B,5)
@@ -986,6 +1001,7 @@ local function machinery(B,runs)
     end
   end
 end
+machinery = walled(machinery)
 
 local second = "84f5a9529c392c0c5027ca0f96890eae"
 local tenth = "9693340ddc685621a456b7cd549e977c"
@@ -1031,6 +1047,7 @@ local function terminal(B,x,y,front)
   draw(0,17,16,23,0,16,front,front,23,0)
   ends(panel,B.midAt(x,y),2,12,12,4,0,16,front-12,front,23,0)
 end
+terminal = walled(terminal)
 
 local function linkFloor(B)
   terminal(B,3,2,40)
@@ -1096,26 +1113,27 @@ local function labBench(B,x)
     for z = 0,48,16 do
       panel(0x081,0,0,16,16,i,i+16,z,z+16,.125,.125)
     end
-    for z = 16,48,16 do
+    for z = 0,32,16 do
       panel(0x300,0,0,16,8,i,i+16,z,z+8,8,8)
       panel(0x300,0,0,16,8,i,i+16,z+8,z+16,8,8)
     end
-    draw(i,48,16,8,i,i+16,64,64,8,0)
+    draw(i,48,16,8,i,i+16,48,48,8,0)
   end
-  ends(panel,0x300,2,1,12,6,0,32,16,64,8,0)
+  ends(panel,0x300,2,1,12,6,0,32,0,48,8,0)
   for i = 0,1 do
-    local l,v,z = 2+i*16,1+i*24,17+i*24
+    local l,v,z = 2+i*16,1+i*24,1+i*24
     draw(l,v,12,9,l,l+12,z,z+12,18,18)
     draw(l,v+9,12,10,l,l+12,z+12,z+12,18,8)
     ends(panel,0x06f,3,3,3,6,l,l+12,z,z+12,18,8)
   end
-  draw(3,24,7,4,3,10,33,39,12,12)
-  draw(3,28,7,2,3,10,39,39,12,8)
-  ends(panel,0x077,4,9,3,3,3,10,33,39,12,8)
-  draw(10,26,3,2,10,13,35,37,11,11)
-  draw(10,27,3,1,10,13,37,37,11,10)
-  dish(B,x,6+15/16,0x07f,4,12,3,12,8,14)
+  draw(3,24,7,4,3,10,17,23,12,12)
+  draw(3,28,7,2,3,10,23,23,12,8)
+  ends(panel,0x077,4,9,3,3,3,10,17,23,12,8)
+  draw(10,26,3,2,10,13,19,21,11,11)
+  draw(10,27,3,1,10,13,21,21,11,10)
+  dish(B,x,5+15/16,0x07f,4,12,3,12,8,14)
 end
+labBench = walled(labBench)
 
 local function labShelf(B,x)
   local panel,draw = panels(B,x,6),surfaces(B,x,6)
@@ -1133,6 +1151,7 @@ local function labShelf(B,x)
   draw(8,9,16,7,8,24,39,39,27,20)
   ends(panel,0x2fb,9,2,4,6,8,24,25,39,27,20)
 end
+labShelf = walled(labShelf)
 
 local function labKey(B)
   local draw,panel = surfaces(B,6,1),panels(B,6,1)
@@ -1147,6 +1166,7 @@ local function labKey(B)
   draw(8,6,6,1,8,14,19,19,15,12)
   ends(panel,0x31f,9,5,3,2,8,14,16,19,15,12)
 end
+labKey = walled(labKey)
 
 local function labBook(B)
   local panel = panels(B,12,5)
@@ -1456,6 +1476,7 @@ local function binoculars(B,x,glass,base)
     ends(p,m,i+1,10,3,3,i+1,i+4,11,13,16,13)
   end
 end
+binoculars = walled(binoculars)
 
 local function viewingRoom(B)
   binoculars(B,4,0x2b1,0x2b9)
@@ -1630,6 +1651,7 @@ local function serviceCounter(B)
     ends(q,0x2ef,5,10,7,4,1,15,18,28,26,14)
   end
 end
+serviceCounter = walled(serviceCounter)
 
 local function furnishings(B,key)
   if key == service then serviceCounter(B) end
@@ -1698,6 +1720,7 @@ local function generator(B,x,y,raisedWall)
     p(0x2b7,1,11,4,4,38,38,36,41,h+4,h,.76,true)
   end
 end
+generator = walled(generator)
 
 local function rocketMachines(B,rows)
   for _,pos in ipairs(rows.backs or {}) do
@@ -1754,6 +1777,7 @@ local function greyDesk(B,x,y,n)
     ends(p,0x375,1,4,5,3,leg,leg+5,35,40,6,0)
   end
 end
+greyDesk = walled(greyDesk)
 
 local function beds(B,x,y)
   if x == 0 then
@@ -2210,6 +2234,66 @@ function Rooms.bind(B, top, quad)
     side(x+1, y+1, x+1, y, 0.55, 1, 0)
     return true
   end
+end
+
+local frontMemo = setmetatable({}, { __mode = "k" })
+
+function Rooms.fronts(snap)
+  local memo = frontMemo[snap]
+  local hash = snap.hash or "-"
+  if memo and memo.hash == hash then return memo.fronts end
+  local hit = {}
+  frontMemo[snap] = { hash = hash, fronts = hit }
+  local W, H, R, w, mids = snap.W, snap.H, snap.R or 0, snap.w, snap.mids
+  if not (W and H and w and mids) then return hit end
+  local floor, huge = math.floor, math.huge
+  local sink = { pushRaw = function() end }
+  local B = { snap = snap, sinks = { vox = sink, body = sink, cards = sink }, sink = sink, wall = 0 }
+  function B.midAt(x, y)
+    if x < -R or y < -R or x >= W + R or y >= H + R then return nil end
+    return mids[(y + R) * w + x + R]
+  end
+  local function uv() return 0, 0, 1, 1 end
+  B.metatileUV, B.tileUV, B.extraUV = uv, uv, uv
+  local function box(...)
+    if B.wall <= 0 then return end
+    local x0, x1, top, z0, z1 = huge, -huge, -huge, huge, -huge
+    for i = 1, select("#", ...) do
+      local p = select(i, ...)
+      x0, x1, top = math.min(x0, p[1]), math.max(x1, p[1]), math.max(top, p[2])
+      z0, z1 = math.min(z0, p[3]), math.max(z1, p[3])
+    end
+    if top <= 1 / 16 then return end
+    for cy = floor(z0), floor(z1 - 1e-6) do
+      local f = math.min(z1, cy + 1)
+      for cx = floor(x0), math.max(floor(x0), floor(x1 - 1e-6)) do
+        local id = cy * 256 + cx
+        local list = hit[id] or {}
+        hit[id] = list
+        list[#list + 1] = { x0, x1, f }
+      end
+    end
+  end
+  B.vquad = box
+  function B.quad(x1, y1, z1, _, _, _, x2, y2, z2, _, _, _, x3, y3, z3, _, _, _, x4, y4, z4)
+    box({ x1, y1, z1 }, { x2, y2, z2 }, { x3, y3, z3 }, { x4, y4, z4 })
+  end
+  function B.tri(x1, y1, z1, _, _, _, x2, y2, z2, _, _, _, x3, y3, z3)
+    box({ x1, y1, z1 }, { x2, y2, z2 }, { x3, y3, z3 })
+  end
+  local function top(x, y, h)
+    if type(h) == "number" and h > 0 then box({ x, h, y }, { x + 1, h, y + 1 }) end
+  end
+  local ok, fn = pcall(Rooms.bind, B, top, B.quad)
+  if ok and type(fn) == "function" then
+    for y = 0, H - 1 do
+      for x = 0, W - 1 do
+        B.wall = 0
+        pcall(fn, x, y, 0, 0, 1, 1)
+      end
+    end
+  end
+  return hit
 end
 
 return Rooms

@@ -269,6 +269,7 @@ local function drawCard(p, i)
 end
 
 local function drawGhost(p, i)
+  if p.models then return ActorCards.drawModels(p.models, p.models.xray) end
   if p.card then return drawCard(p, i) end
   local def = p.sprite.def
   if VoxAssets.forSprite(def.image) or propMesh(def) then return end
@@ -592,8 +593,52 @@ local function poseRecord(i)
   return p
 end
 
+local function askModels(p, e)
+  p.models = nil
+  if p.card or not ActorCards.modeler then return end
+  local sprite = p.sprite
+  local def = sprite and sprite.def
+  if not def then return end
+  local q = ActorCards.pose
+  local frame, mirror = frameFor(def, p.facing, p.phase, p.flip, p.frameOverride, sprite)
+  q.gen, q.kind, q.id, q.def, q.sprite = V.generation, p.isPlayer and "player" or "npc", def.id, def, sprite
+  q.frame, q.mirror, q.facing, q.phase, q.flip = frame, mirror, p.facing, p.phase, p.flip
+  q.x, q.y, q.z = p.px + 8, p.gh + (p.lift or 0), p.py + 8
+  q.isPlayer, q.entity, q.colors, q.time = p.isPlayer, e, p.colors, clock()
+  p.modelBuf = p.modelBuf or {}
+  local list, err = ActorCards.model(p.modelBuf)
+  if err then warnOnce("actor model provider failed: " .. tostring(err)) end
+  p.models = list
+  if p.isPlayer then ActorCards.claimFx(list) end
+end
+
+local extraBuf = {}
+local extraList = nil
+
+local function askExtra(state)
+  extraList = nil
+  if not ActorCards.extras then return end
+  local c = ActorCards.scene
+  local pl = state.player
+  c.gen, c.state, c.player, c.time, c.map = V.generation, state, pl, clock(), state.map
+  c.flying, c.arriving, c.fishing = state.flyAnim ~= nil, state.flyArrive ~= nil, state.fishing ~= nil
+  c.colors = cur.info and cur.info.spriteColors
+  c.x, c.y, c.z = nil, nil, nil
+  if pl and pl.px and pl.py and pl.cellX and pl.cellY then
+    c.y = groundAt(state.map, pl.cellX, pl.cellY)
+    c.x, c.z = pl.px + 8, pl.py + 8
+  end
+  c.ground = c.y
+  local list, err = ActorCards.extra(extraBuf)
+  if err then warnOnce("actor extra provider failed: " .. tostring(err)) end
+  extraList = list
+  ActorCards.claimFx(list)
+end
+
 local function collectPoses(state)
   posedCount = 0
+  local fx = ActorCards.fx
+  if fx then fx.fly, fx.rod = false, false end
   me = nil
   firstMember, focusTag = nil, nil
   local paletteFor = VoxelScene.paletteFor
@@ -621,6 +666,7 @@ local function collectPoses(state)
     p.cardBuf = p.cardBuf or {}
     p.card = ActorCards.of(g.npc, p.cardBuf)
     p.isPlayer = false
+    askModels(p, g.npc)
     posed[posedCount] = p
   end
   local entities = state.entities
@@ -650,11 +696,15 @@ local function collectPoses(state)
       p.card = ActorCards.of(e, p.cardBuf)
       p.isPlayer = e == state.player
       if p.isPlayer then me = p end
+      askModels(p, e)
       posed[posedCount] = p
     end
   end
   for i = posedCount + 1, #posed do posed[i] = nil end
+  askExtra(state)
 end
+
+VoxelScene._posed = function() return posed, posedCount, extraList end
 
 VoxelScene.GLINT_RATE = 0.05
 VoxelScene.GLINT_IN = 0.12
@@ -751,7 +801,15 @@ local function drawFigures(map, ox, oz, atlas, figPull)
   end
 end
 
+VoxelScene.MODEL_REACH = 24
+
 local function poseBox(p)
+  if p.models then
+    local r = VoxelScene.MODEL_REACH + 16
+    local x, z, y = p.px + 8, p.py + 8, p.gh + (p.lift or 0)
+    return x - r, math.min(p.gh, y) - 8, z - r - VoxelScene.MODEL_REACH,
+           x + r, y + VoxelScene.MODEL_REACH * 2 + 16, z + r
+  end
   local c = p.card
   if c then
     local y = p.gh + (p.lift or 0)
@@ -810,18 +868,32 @@ local function drawUnion(state)
   end
 end
 
+local function drawPose(p, i)
+  if p.models then
+    ActorCards.drawModels(p.models, 0)
+  elseif p.card then
+    drawCard(p, i)
+  else
+    drawEntity(p.sprite, p.px, p.py, p.facing, p.phase, p.flip, p.gh,
+               p.colors, p.lift, p.voxColors, p.frameOverride)
+  end
+end
+
 local function drawCast(state)
   Voxel3D.glass(false)
   for i = 1, posedCount do
     local p = posed[i]
     if poseInView(p) then
-      if p.card then
-        drawCard(p, i)
-      else
-        drawEntity(p.sprite, p.px, p.py, p.facing, p.phase, p.flip, p.gh,
-                   p.colors, p.lift, p.voxColors, p.frameOverride)
+      local ok, err = pcall(drawPose, p, i)
+      if not ok then
+        pcall(ActorCards.cull, false)
+        warnOnce("actor draw failed: " .. tostring(err))
       end
     end
+  end
+  if extraList then
+    local ok, err = pcall(ActorCards.drawModels, extraList, 0)
+    if not ok then warnOnce("actor extra draw failed: " .. tostring(err)) end
   end
   if firstMember then
     love.graphics.push("all")
@@ -928,7 +1000,8 @@ local function decalPass()
   local eps = Voxel3D.BLOB_EPS
   for i = 1, posedCount do
     local p = posed[i]
-    if poseInView(p) and not (p.card and not p.card.shadow) then
+    if poseInView(p) and not (p.card and not p.card.shadow)
+        and not (p.models and not p.models.shadow) then
       local x, z = Voxel3D.blobPosition(p.anchorX or p.px, p.anchorY or p.py)
       SpriteBillboards.blobAdd(x + 8, p.gh + eps, z + 8)
     end
@@ -944,30 +1017,73 @@ local function ghostPass()
     local p = posed[i]
     if poseInView(p) then drawGhost(p, i) end
   end
+  if extraList then ActorCards.drawModels(extraList, extraList.xray) end
   Voxel3D.endGhost()
 end
 
-local function fadeBuildings(map)
+local cutMaps = {}
+
+local function cutEntry(n, map, ox, oz)
+  local e = cutMaps[n]
+  if not e then
+    e = {}
+    cutMaps[n] = e
+  end
+  e.boxes = Occlusion.attach(Buildings.footprints(map), map.def.warps, 16)
+  e.ox, e.oz = ox, oz
+  return e.boxes and #e.boxes or 0
+end
+
+local function fadeBuildings(state)
+  local map = state.map
   Occlusion.beginFrame()
   local outdoor = RuntimeHooks.isOutdoor(map.def) == true
-  local boxes = outdoor and Occlusion.attach(Buildings.footprints(map), map.def.warps, 16) or nil
+  local n, total = 0, 0
   if outdoor then
-    Occlusion.visit(boxes, 0, 0, 0, Voxel3D.eye, me and me.px + 8,
-                    me and me.gh + (me.lift or 0), me and me.py + 8, false, love.timer.getDelta())
+    n = 1
+    total = cutEntry(1, map, 0, 0)
+    local list = state.neighbors
+    for i = 1, list and #list or 0 do
+      local nb = list[i]
+      if cur.nbVisible[i] and nb.map.def and RuntimeHooks.isOutdoor(nb.map.def) == true then
+        n = n + 1
+        total = total + cutEntry(n, nb.map, nb.ox, nb.oy)
+      end
+    end
+  end
+  for i = #cutMaps, n + 1, -1 do cutMaps[i] = nil end
+  if outdoor then
+    Occlusion.visitMaps(cutMaps, Voxel3D.eye, me and me.px + 8,
+                        me and me.gh + (me.lift or 0), me and me.py + 8, false, love.timer.getDelta())
   end
   Voxel3D.setCut(Occlusion.count, Occlusion.out, Buildings.FACADE_THRESHOLD)
   Voxel3D.cutting(Occlusion.count > 0)
-  V.require("Diag").cut(map.id, "cut_outdoor", outdoor, boxes and #boxes or 0, me ~= nil, Occlusion.count)
+  V.require("Diag").cut(map.id, "cut_outdoor", outdoor, total, me ~= nil, Occlusion.count)
 end
 
-local function drawFaded()
+local function drawFaded(state)
+  local list = state.neighbors
   for pass = 1, 2 do
     if not Voxel3D.beginCutGhost(pass == 1) then break end
     for i = 1, #cur.terrain do
       local page = cur.terrain[i]
       drawPage(page.mesh, page.sections, cur.info.atlas, nil, 0, 0, nil, true)
     end
+    for i = 1, list and #list or 0 do
+      local pages = nbMesh[i]
+      if cur.nbVisible[i] and pages then
+        local nb = list[i]
+        local m = nbTransform(i, nb.ox, nb.oy)
+        Voxel3D.veil = cur.nbVeil[i]
+        for k = 1, #pages do
+          local page = pages[k]
+          drawPage(page.mesh, page.sections, cur.nbInfo[i].atlas, m, nb.ox, nb.oy, nil, true)
+        end
+        Voxel3D.veil = 0
+      end
+    end
   end
+  Voxel3D.veil = 0
   Voxel3D.endCutGhost()
 end
 
@@ -975,7 +1091,7 @@ local function drawScene(state)
   local info = cur.info
   local list = state.neighbors
   local nbn = list and #list or 0
-  fadeBuildings(state.map)
+  fadeBuildings(state)
   drawCulled(cur.terrain, info.atlas, nil, 0, 0)
   Voxel3D.cutting(false)
   drawCulled(ChunkMesher.pages(state.map, "vox"),
@@ -993,7 +1109,9 @@ local function drawScene(state)
       Voxel3D.veil = cur.nbVeil[i]
       drawCulled(ChunkMesher.pages(nb.map, "vox"),
                  nbInfo.voxTex or nil, m, nb.ox, nb.oy)
+      Voxel3D.cutting(Occlusion.count > 0)
       drawCulled(nbMesh[i], nbInfo.atlas, m, nb.ox, nb.oy)
+      Voxel3D.cutting(false)
       Voxel3D.veil = 0
     end
   end
@@ -1025,8 +1143,8 @@ local function drawScene(state)
 
   Voxel3D.glass(false)
 
-  if Occlusion.count > 0 and not pcall(drawFaded) then Voxel3D.endCutGhost() end
-  if posedCount > 0 and not pcall(ghostPass) then Voxel3D.endGhost() end
+  if Occlusion.count > 0 and not pcall(drawFaded, state) then Voxel3D.endCutGhost() end
+  if (posedCount > 0 or extraList) and not pcall(ghostPass) then Voxel3D.endGhost() end
 
   local pull = VoxelScene.PROP_PULL
   drawCulled(ChunkMesher.pages(state.map, "grass"),

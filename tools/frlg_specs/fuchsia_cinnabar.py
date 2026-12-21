@@ -197,7 +197,8 @@ def lab_parts():
     return [HeldU(kit.Bevel("body", plan, 0, wall, (17, 23, 62)), 2, 110),
             SectionPrism("vault", section, 16, 96, (17, 23, 62)),
             EndDome("dome_w", 16, zc, wall, 16, rz, rise, True),
-            EndDome("dome_e", 96, zc, wall, 16, rz, rise, False)]
+            EndDome("dome_e", 96, zc, wall, 16, rz, rise, False),
+            SectionPrism("back", [(16, 0), (30, 0), (30, 16), (16, 16)], 16, 96, (17, 23, 62))]
 
 
 POKEMON_LAB = dict(name="cinnabar_lab", layout=CINNABAR, rect=(5, 6, 7, 4), ground=CINNABAR_GROUND,

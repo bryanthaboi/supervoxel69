@@ -1,5 +1,5 @@
 import _kit as kit
-from voxel_building import Band, LayoutArt, Prism, Proj, Tile
+from voxel_building import Band, LayoutArt, Prism, Proj, Strip, Tile
 from voxel_building_specs_hoenn import own_shell, piece, plain_room, room_shell
 
 GRASS = [0x008, 0x009, 0x010, 0x011]
@@ -22,15 +22,26 @@ def shed_roof(x0, x1, front, back, wall, eave, rows, cornice, rim):
         caps=[Band(wall, top + 1, side, front)])
 
 
-def shed_house(name, layout, rect, first, w, top0, side, wall_side=None, x0=1, open_east=False):
+def deep_roof(x0, x1, front, back, wall, eave, top, fixed, repeat, tail, cornice, rim):
+    side = Tile(*rim, top=top)
+    return Prism(
+        "roof", x0, x1, [(front, wall), (front, eave), (back, top), (back, wall)],
+        edges={0: Proj(*cornice), 1: Strip(fixed, repeat=repeat, tail=tail), 2: side}, skip=(3,),
+        caps=[Band(wall, top + 1, side, front)])
+
+
+def shed_house(name, layout, rect, first, w, top0, side, wall_side=None, x0=1, open_east=False, deep=True):
     rx1 = w if open_east else w - 0.1
-    walls = dict(x=(x0, w), front=64, back=36, rows=(45, 64), top=19, side=wall_side or side, post=(1, 45, 3, 64))
+    back = 16 if deep else 36
+    walls = dict(x=(x0, w), front=64, back=back, rows=(45, 64), top=19, side=wall_side or side, post=(1, 45, 3, 64))
+    roof = (deep_roof(0, rx1, 64, back, 19, 22, 28, (20, 42), (25, 41), (top0, 20), (42, 45), side) if deep
+            else shed_roof(0, rx1, 64, back, 19, 22, (top0, 42), (42, 45), side))
     spec = kit.building(
         name, layout, rect, ground(first), walls=walls,
         roof=dict(shape="flat", x=(0, rx1), cornice=(42, 45), top=(top0, 42), rim=side),
-        exact=[(x0, 45, w, 64), (0, top0 + 2, w, 45), (0, top0 + 1, w - 1, top0 + 2)], owned=own(rect))
-    spec["parts"] = lambda: kit.walls_parts(walls) + [
-        shed_roof(0, rx1, 64, 36, 19, 22, (top0, 42), (42, 45), side)]
+        exact=[(x0, 45, w, 64)] + ([(0, 20, w, 45)] if deep else [(0, top0 + 2, w, 45), (0, top0 + 1, w - 1, top0 + 2)]),
+        owned=own(rect))
+    spec["parts"] = lambda: kit.walls_parts(walls) + [roof]
     return spec
 
 
@@ -55,7 +66,7 @@ def ornament(name, x0, x1, back, base, rows):
 
 
 def resort_house(name, layout, rect, first):
-    return with_parts(shed_house(name, layout, rect, first, 80, 5, ROOF_BAND, RESORT_SIDING), lambda: [
+    return with_parts(shed_house(name, layout, rect, first, 80, 5, ROOF_BAND, RESORT_SIDING, deep=False), lambda: [
         ornament("ornament_%d" % k, 8 * k + 1, 8 * k + 7, 36, 31, (2, 5)) for k in range(10)])
 
 

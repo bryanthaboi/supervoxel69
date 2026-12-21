@@ -406,6 +406,190 @@ def rs_models(em_tree, em_ts, rs_ts, ems, layouts, alias, diffs):
     return hides, pages, clear
 
 
+MOVE_MIN = 9
+MOVE_REACH = 12
+NEAR = 0.85
+
+
+def skip_mesh(b, o):
+    o += 2 + struct.unpack_from("<H", b, o)[0] * 11
+    o += 2 + struct.unpack_from("<H", b, o)[0] * 8
+    return o + 2 + struct.unpack_from("<H", b, o)[0] * 6
+
+
+def placements(blob):
+    secs, o = {}, 12
+    while o + 8 <= len(blob):
+        secs[blob[o:o + 4]] = o + 8
+        o += 8 + struct.unpack_from("<I", blob, o + 4)[0]
+    o = secs[b"MODL"]
+    models = []
+    n, o = struct.unpack_from("<H", blob, o)[0], o + 2
+    for _ in range(n):
+        w, h, flags = blob[o], blob[o + 1], blob[o + 4]
+        o += 5
+        hts = blob[o:o + w * h]
+        o += w * h * 4 + (8 if flags & 2 else 0)
+        o = skip_mesh(blob, o)
+        models.append((w, h, hts))
+    return secs, models
+
+
+def plac_list(blob):
+    secs, models = placements(blob)
+    o = secs[b"PLAC"]
+    out = []
+    n, o = struct.unpack_from("<H", blob, o)[0], o + 2
+    for _ in range(n):
+        mi, x, y = struct.unpack_from("<H", blob, o)[0], *struct.unpack_from("<hh", blob, o + 6)
+        stop = skip_mesh(blob, o + 16)
+        w, h, hts = models[mi]
+        foot = [(x + c % w, y + c // w) for c in range(w * h) if hts[c] != 255]
+        out.append(dict(x=x, y=y, start=o, stop=stop, foot=foot))
+        o = stop
+    return secs, out
+
+
+def rebuild(blob, kept, w, h):
+    from e3ds_models import section
+    shift = {}
+    plac = bytearray(struct.pack("<H", len(kept)))
+    for p, mx, my in kept:
+        rec = bytearray(blob[p["start"]:p["stop"]])
+        struct.pack_into("<hh", rec, 6, p["x"] + mx, p["y"] + my)
+        plac += rec
+        for c in p["foot"]:
+            shift[c] = (mx, my)
+    parts, o = [blob[:8] + struct.pack("<HH", w, h)], 12
+    while o + 8 <= len(blob):
+        tag, n = blob[o:o + 4], struct.unpack_from("<I", blob, o + 4)[0]
+        body = blob[o + 8:o + 8 + n]
+        if tag == b"PLAC":
+            body = bytes(plac)
+        elif tag == b"DECK":
+            out = []
+            for i in range(struct.unpack_from("<H", body, 0)[0]):
+                x, y, t, b, e = body[2 + 5 * i:7 + 5 * i]
+                if (x, y) in shift and 0 <= x + shift[(x, y)][0] < w and 0 <= y + shift[(x, y)][1] < h:
+                    out.append(bytes([x + shift[(x, y)][0], y + shift[(x, y)][1], t, b, e]))
+            body = struct.pack("<H", len(out)) + b"".join(out)
+        parts.append(section(tag, body))
+        o += 8 + n
+    return b"".join(parts)
+
+
+def match_places(rs, em, dx, dy, places, look_rs, look_em):
+    same_ts = (rs["prim"], rs["sec"]) == (em["prim"], em["sec"])
+
+    def score(cells, ox, oy):
+        return sum(1 for x, y in cells if look_rs(x - dx + ox, y - dy + oy) == look_em(x, y))
+
+    verdicts = []
+    for p in places:
+        cells = [(x, y) for x, y in p["foot"] if 0 <= x < em["w"] and 0 <= y < em["h"]]
+        n = len(cells)
+        if not n:
+            verdicts.append(None)
+            continue
+        s0 = score(cells, 0, 0)
+        if s0 == n:
+            verdicts.append(("same", 0, 0))
+            continue
+        if same_ts and s0 >= NEAR * n and all(
+                0 <= x - dx < rs["w"] and 0 <= y - dy < rs["h"] and
+                rs["blocks"][(y - dy) * rs["w"] + x - dx] & 0x3FF == em["blocks"][y * em["w"] + x] & 0x3FF
+                for x, y in cells):
+            verdicts.append(("near", 0, 0))
+            continue
+        hits = sorted(((ox, oy) for oy in range(-MOVE_REACH, MOVE_REACH + 1)
+                       for ox in range(-MOVE_REACH, MOVE_REACH + 1) if score(cells, ox, oy) == n),
+                      key=lambda o: abs(o[0]) + abs(o[1]))
+        if n < MOVE_MIN or not hits or (len(hits) > 1 and
+                                        abs(hits[0][0]) + abs(hits[0][1]) == abs(hits[1][0]) + abs(hits[1][1])):
+            verdicts.append(None)
+            continue
+        verdicts.append(("moved",) + hits[0])
+    taken = {}
+    for i, (p, v) in enumerate(zip(places, verdicts)):
+        if v and v[0] != "moved":
+            for x, y in p["foot"]:
+                taken.setdefault((x - dx, y - dy), set()).add((p["x"], p["y"]))
+    for i, (p, v) in enumerate(zip(places, verdicts)):
+        if v and v[0] == "moved":
+            cells = [(x - dx + v[1], y - dy + v[2]) for x, y in p["foot"]]
+            if any(taken.get(c, set()) - {(p["x"], p["y"])} for c in cells):
+                verdicts[i] = None
+                continue
+            for c in cells:
+                taken.setdefault(c, set()).add((p["x"], p["y"]))
+    return verdicts
+
+
+def rs_transfer_models(em_tree, em_ts, rs_ts, ems, moves, entries):
+    import e3ds_export
+    import e3ds_models as M
+    B = M.read_buildings(os.path.join(em_tree.rstrip("/") + "_cards", "3ds_port", "romfs", "voxel", "buildings.bin"))
+    lays, shop = e3ds_export.layouts(em_tree), M.retail_layouts(em_tree)
+    by_layout, first = {}, {}
+    for i, pl in enumerate(B["pls"]):
+        by_layout.setdefault(pl[0], []).append(i)
+    for lid in sorted(by_layout):
+        if lid in lays and lays[lid]["name"] in shop:
+            first.setdefault(lays[lid]["key"], lid)
+    em_by_key = {e["key"]: e for e in ems}
+    models, pages, clear, log = {}, {}, {}, []
+    for rs, to, dx, dy in moves:
+        em = em_by_key.get(to)
+        path = os.path.join(MODELS, to + ".models.bin")
+        if not em or to not in first or not os.path.exists(path):
+            continue
+        p, s = rs_ts.load(rs["prim"]), rs_ts.load(rs["sec"])
+        if not p or not s:
+            continue
+        blob = zlib.decompress(open(path, "rb").read())
+        _, places = plac_list(blob)
+        mine = by_layout[first[to]]
+        assert [(B["pls"][i][2], B["pls"][i][3]) for i in mine] == [(q["x"], q["y"]) for q in places], to
+
+        def look_rs(x, y):
+            if 0 <= x < rs["w"] and 0 <= y < rs["h"]:
+                return entries(rs_ts, rs["prim"], rs["sec"], rs["blocks"][y * rs["w"] + x] & 0x3FF)
+            return None
+
+        def look_em(x, y):
+            return entries(em_ts, em["prim"], em["sec"], em["blocks"][y * em["w"] + x] & 0x3FF)
+
+        verdicts = match_places(rs, em, dx, dy, places, look_rs, look_em)
+        kept = [(q, v[1] - dx, v[2] - dy) for q, v in zip(places, verdicts) if v]
+        if not kept:
+            continue
+        for n, (q, v) in enumerate(zip(places, verdicts)):
+            log.append("%s %s place %d %d,%d %s" % (rs["name"], rs["key"], n + 1, q["x"], q["y"],
+                                                   "%s %+d,%+d" % v if v else "dropped"))
+        tiles = [p["tiles"][:NUM_PRIMARY * 32], s["tiles"][:NUM_PRIMARY * 32]]
+        pals = [list(p["pals"][i]) if i < NUM_PALS_PRIMARY else list(s["pals"][i]) for i in range(13)]
+        pair = M.Pair.of(tiles, pals, [p["metas"], s["metas"]])
+        pw, ph, poff = B["pages"][B["pms"][B["pls"][mine[0]][1]][1]]
+        ph &= 0x7FFF
+        stats = dict(skip=0, tile=0, palette=0, missing=0, runs=0)
+        prog = M.encode_page(M.page_raster(B["raw"], pw, ph, poff), pw, ph, pair, stats)
+        ew, eh, em_prog = page_of(blob)
+        assert (ew, eh) == (pw, ph), to
+        prog, left = fill(pw, ph, prog, em_prog, tiles, [em_ts.load(em["prim"])["tiles"][:NUM_PRIMARY * 32],
+                                                       em_ts.load(em["sec"])["tiles"][:NUM_PRIMARY * 32]],
+                          tile_pals([p["metas"], s["metas"]]))
+        if left:
+            shown = [i for i, v in zip(mine, verdicts) if v]
+            read = M.foreign_floor(B, M.standing(B, shown, pair), left)
+            if read:
+                raise SystemExit("e3ds_rs_alias: %s page texels %s have no Ruby/Sapphire source on a shown model" % (
+                    rs["name"], sorted(read)[:8]))
+            clear[rs["key"]] = left
+        models[rs["key"]] = zlib.compress(rebuild(blob, kept, rs["w"], rs["h"]), 9)
+        pages[rs["key"]] = zlib.compress(blob[:12] + M.section(b"PAGE", struct.pack("<HH", pw, ph) + prog), 9)
+    return models, pages, clear, log
+
+
 def main():
     em_tree, rs_root, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
     threshold = float(sys.argv[4]) if len(sys.argv) > 4 else 0.9
@@ -504,7 +688,7 @@ def main():
             parts = line.split()
             if len(parts) == 2:
                 variants[parts[0]] = parts[1]
-    rows, alias, diffs, transfers = [], {}, {}, {}
+    rows, alias, diffs, transfers, moves = [], {}, {}, {}, []
     for rs in rs_layouts(rs_root):
         if rs["key"] in em_keys:
             em = next(e for e in ems if e["key"] == rs["key"])
@@ -529,11 +713,17 @@ def main():
             em, dx, dy, mask, frac = got
             short = em["name"][len("LAYOUT_"):]
             transfers[short if short in variants else rs["key"]] = (variants.get(short, em["key"]), dx, dy, mask)
+            if short not in variants:
+                moves.append((rs, em["key"], dx, dy))
             rows.append((rs["name"], "transfer", em["name"], frac))
         else:
             rows.append((rs["name"], "derive", best["name"] if best else "-", best_score))
     rooms = {}
     layouts = rs_layouts(rs_root)
+    shared = {}
+    for rs in layouts:
+        shared[rs["key"]] = shared.get(rs["key"], 0) + 1
+    own = [m for m in moves if shared[m[0]["key"]] == 1]
     interiors = {norm(e["name"]): e for e in em_layouts(em_tree)}
     for rs in layouts:
         if rs["name"] not in {"LittlerootTown_BrendansHouse_2F", "LittlerootTown_MaysHouse_1F",
@@ -546,12 +736,22 @@ def main():
             rs["key"] = em["key"]
     hides, pages, clear = rs_models(em_tree, em_ts, rs_ts, em_layouts(em_tree), layouts, alias,
                                     {k: set(v) for k, v in diffs.items()})
+    moved, moved_pages, moved_clear, moved_log = rs_transfer_models(em_tree, em_ts, rs_ts, em_layouts(em_tree), own,
+                                                                    entries)
+    pages.update(moved_pages)
+    clear.update(moved_clear)
     out_dir = os.path.dirname(out_path)
     for name in os.listdir(out_dir):
         if name.endswith(".rspage.bin"):
             os.remove(os.path.join(out_dir, name))
     for k in sorted(pages):
         open(os.path.join(out_dir, k + ".rspage.bin"), "wb").write(pages[k])
+    for rs, _, _, _ in moves:
+        stale = os.path.join(out_dir, rs["key"] + ".models.bin")
+        if rs["key"] not in moved and os.path.exists(stale):
+            os.remove(stale)
+    for k in sorted(moved):
+        open(os.path.join(out_dir, k + ".models.bin"), "wb").write(moved[k])
     with open(os.path.join(out_dir, "rs_hide.txt"), "w") as f:
         for k in sorted(hides):
             f.write("%s %s\n" % (k, " ".join(str(i) for i in sorted(hides[k]))))
@@ -576,6 +776,8 @@ def main():
         counts[how] = counts.get(how, 0) + 1
     for row in rows:
         print("%-40s %-6s %-40s %.3f" % row)
+    for line in moved_log:
+        print(line)
     print("e3ds_rs_alias: %d layouts, %s" % (len(rows), ", ".join("%s %d" % kv for kv in sorted(counts.items()))))
 
 

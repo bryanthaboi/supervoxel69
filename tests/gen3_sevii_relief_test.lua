@@ -83,6 +83,32 @@ local cer = fixes("CERULEAN_CITY", 40, 40)
 check(cer.level[0] == 2 and cer.level[11 * 40] == 2 and cer.level[11 * 40 + 3] == 2,
   "Cerulean cave block reaches the Route 4 seam")
 
+local r20 = fixes("ROUTE_20", 120, 20)
+check(r20.level[3 * 120 + 60] == 3 and r20.level[8 * 120 + 60] == nil and r20.level[9 * 120 + 60] == nil,
+  "Route 20 west Seafoam rock rises to a summit above the beach, mouth and beach untouched")
+check(r20.level[9 * 120 + 72] == 3 and r20.level[14 * 120 + 72] == nil,
+  "Route 20 east Seafoam rock rises to a summit, mouth row untouched")
+check(r20.level[0 * 120 + 60] == nil and r20.level[5 * 120 + 54] == nil,
+  "Route 20 crown rim and sea boulder cells stay unlevelled")
+check(r20.raise[4 * 120 + 70] == -1 and r20.raise[9 * 120 + 57] == -1 and r20.raise[15 * 120 + 70] == nil
+  and r20.raise[3 * 120 + 77] == nil, "Route 20 Seafoam sand drops to the south beach's level, water untouched")
+check(r20.role[1 * 120 + 64] == Derive.ROLE.water, "Route 20 water pin kept")
+for _, name in ipairs({ "ROUTE_19", "ROUTE_20", "ROUTE_21_NORTH", "ROUTE_21_SOUTH", "CINNABAR_ISLAND" }) do
+  check(fixes(name, 24, 20).sealift == true, name .. " lifts its sea")
+end
+check(fixes("ROUTE_4", 108, 20).sealift == nil and fixes("ONE_ISLAND_KINDLE_ROAD", 24, 140).sealift == nil,
+  "soft-shore maps keep the full sea drop")
+check((V.read("gen3/fixes/frlg/ONE_ISLAND_KINDLE_ROAD.txt") or ""):find("\nextend north", 1, true) ~= nil,
+  "Kindle Road carries its summit rock north past row 0")
+
+local r10 = fixes("ROUTE_10", 24, 80)
+check(r10.level[52 * 24 + 8] == 2 and r10.level[56 * 24 + 2] == 1 and r10.level[58 * 24 + 8] == nil,
+  "Rock Tunnel south rock stands two levels over the beach with its west terrace")
+local face = r10.grid[57 * 24 + 8]
+check(face and face[3] == 16 and face[23] == 0 and r10.grid[56 * 24 + 8] and r10.grid[56 * 24 + 8][3] == 32,
+  "Rock Tunnel south face and mouth run from the rock top down to the beach")
+check(r10.role[74 * 24 + 15] == Derive.ROLE.floor, "Route 10 tower floor pin kept")
+
 if failed > 0 then
   print(("gen3_sevii_relief_test: %d failed"):format(failed))
   os.exit(1)

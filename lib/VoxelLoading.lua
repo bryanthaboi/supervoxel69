@@ -274,18 +274,44 @@ local function paint(g, w, h, face, palette, percent, build)
 
   local u, boxX, boxY, k, logoX, logoY = layout(w, h, face)
   if build and face then
-    local name = (build.current or "Checking files"):gsub("^%u%u_", ""):gsub("_", " "):upper()
-    local width = math.max(1, face.width(name))
+    local name
+    if build.error then
+      name = tostring(build.error):gsub("%S*%.lua:%d+: ", ""):gsub("%s+", " "):upper()
+    else
+      name = (build.current or "Checking files"):gsub("^%u%u_", ""):gsub("_", " "):upper()
+    end
+    local function measure(text) return math.max(1, tonumber((face.width(text))) or 0) end
+    local limit = math.min(w - 8 * u, face.unitW or math.huge)
+    local lines, rest = {}, name
+    while rest ~= "" and #lines < (build.error and 3 or 1) do
+      local line = rest
+      if measure(line) > limit then
+        local cut = #line
+        while cut > 1 and measure(line:sub(1, cut)) > limit do cut = cut - 1 end
+        local space = line:sub(1, cut + 1):match("^.*() ")
+        if space and space > 1 and #lines < 2 and build.error then cut = space - 1 end
+        line = line:sub(1, cut)
+      end
+      lines[#lines + 1] = line
+      rest = rest:sub(#line + 1):gsub("^ +", "")
+    end
+    local width = 1
+    for i, line in ipairs(lines) do
+      lines[i] = { line, measure(line) }
+      width = math.max(width, lines[i][2])
+    end
     local scale = math.min(u, math.max(1, math.floor((w - 8 * u) / width)))
-    local space = 16 * scale
+    local space = 16 * scale * #lines
     k = math.max(0, math.min(k, (boxY - space - 8 * u) / Loading.LOGO_H))
     logoX = math.floor((w - k * Loading.LOGO_W) / 2)
     logoY = math.floor((boxY - space - k * Loading.LOGO_H) / 2)
-    g.push()
-    g.translate(math.floor((w - width * scale) / 2), boxY - space)
-    g.scale(scale, scale)
-    face.print(name, 0, 0)
-    g.pop()
+    for i, line in ipairs(lines) do
+      g.push()
+      g.translate(math.floor((w - line[2] * scale) / 2), boxY - space + (i - 1) * 16 * scale)
+      g.scale(scale, scale)
+      face.print(line[1], 0, 0)
+      g.pop()
+    end
   end
   drawLogo(g, palette, k, logoX, logoY)
   if face and face.box then

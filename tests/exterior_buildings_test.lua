@@ -76,6 +76,14 @@ for _, name in ipairs({ "gen2_kanto_plant", "gen2_kanto_office_4x6", "gen2_kanto
   check(t and t.roofBack == 8 and t.roofFront == 8 and t.roofCycle[1] == 8 and t.roofCycle[2] == 15,
         name .. " repeats the diamond tile without trim")
 end
+local gabled
+for _, t in ipairs(profile.buildings.OVERWORLD) do if t.id == "gabled_house" then gabled = t end end
+local kh = kanto.gen2_kanto_house
+check(gabled and kh and kh.roofRows == gabled.roofRows and kh.roofBack == gabled.roofBack
+      and kh.roofFront == gabled.roofFront and kh.roofCycle[1] == gabled.roofCycle[1]
+      and kh.roofCycle[2] == gabled.roofCycle[2] and kh.frontEave == gabled.frontEave
+      and kh.ledge and kh.ledge[1] == gabled.ledge[1] and kh.ledge[2] == gabled.ledge[2],
+      "gen2_kanto_house keeps the upper-floor windows and eave band off the roof")
 for name, pair in pairs({
   gen2_kanto_center_north = { "ROUTE_9", 8 },
   gen2_kanto_gate_south = { "SAFFRON_CITY", 8 },

@@ -17,16 +17,25 @@ def shed_roof(x0, x1, front, back, wall, eave, rows, cornice, rim):
         caps=[Band(wall, top + 1, side, front)])
 
 
-def purple_house(name, layout, rect, ground):
-    walls = dict(x=(1, 80), front=64, back=36, rows=(45, 64), top=19,
+def deep_roof(x0, x1, front, back, wall, eave, top, fixed, repeat, tail, cornice, rim):
+    side = Tile(*rim, top=top)
+    return Prism(
+        "roof", x0, x1, [(front, wall), (front, eave), (back, top), (back, wall)],
+        edges={0: Proj(*cornice), 1: Strip(fixed, repeat=repeat, tail=tail), 2: side}, skip=(3,),
+        caps=[Band(wall, top + 1, side, front)])
+
+
+def purple_house(name, layout, rect, ground, deep=True):
+    walls = dict(x=(1, 80), front=64, back=16 if deep else 36, rows=(45, 64), top=19,
                  side=(4, 48, 8, 56), post=(1, 45, 3, 64))
     spec = kit.building(
         name, layout, rect, ground, walls=walls,
         roof=dict(shape="flat", x=(0, 79.9), cornice=(42, 45), top=(8, 42), rim=(2, 42, 6, 45)),
-        exact=[(1, 45, 80, 64), (0, 10, 80, 45), (0, 9, 79, 10)],
+        exact=[(1, 45, 80, 64)] + ([(0, 20, 80, 45)] if deep else [(0, 10, 80, 45), (0, 9, 79, 10)]),
         match_rows=(1, 4))
-    spec["parts"] = lambda: kit.walls_parts(walls) + [
-        shed_roof(0, 79.9, 64, 36, 19, 22, (8, 42), (42, 45), (4, 48, 8, 56))]
+    roof = (deep_roof(0, 79.9, 64, 16, 19, 22, 28, (20, 42), (25, 41), (9, 20), (42, 45), (4, 48, 8, 56)) if deep
+            else shed_roof(0, 79.9, 64, 36, 19, 22, (8, 42), (42, 45), (4, 48, 8, 56)))
+    spec["parts"] = lambda: kit.walls_parts(walls) + [roof]
     return spec
 
 
@@ -234,7 +243,8 @@ GAME_CORNER["parts"] = lambda: _gc_base() + [
            repeat=(38, 41), posts=[(27, 32), (48, 53)], shaft=(47, 59), foot=(59, 63))]
 
 
-THREE_HOUSE1 = with_parts(purple_house("three_island_house1", "LAYOUT_THREE_ISLAND", (2, 28, 5, 4), GRASS), log_posts(10))
+THREE_HOUSE1 = with_parts(purple_house("three_island_house1", "LAYOUT_THREE_ISLAND", (2, 28, 5, 4), GRASS, deep=False),
+                          log_posts(10))
 THREE_HOUSE1["exact"] = THREE_HOUSE1["exact"] + [z for k in range(10) for z in (
     (2 + 8 * k, 2, 6 + 8 * k, 3), (1 + 8 * k, 3, 7 + 8 * k, 8))]
 THREE_HOUSE1["ground_fixed"] = True
@@ -367,7 +377,7 @@ def net_center_room():
         piece("healer", [(48, 14, 80, 46)], 14, leave=NET_WALL + fl, foot=54, against=32, side=(50, 29, 53, 31)),
         piece("phone", [(112, 23, 128, 44)], 12, leave=NET_WALL + fl, foot=54, against=32, side=(118, 35, 125, 38)),
         piece("pc", [(144, 8, 160, 40)], 24, leave=NET_WALL + fl, back=32),
-        piece("tank", [(196, 15, 284, 62)], 17, leave=fl, back=32),
+        piece("tank", [(192, 15, 288, 62)], 17, leave=NET_WALL + fl + ("e6bd73",), back=32),
         piece("console", [(192, 62, 288, 96)], 14, leave=fl, solid=True, side=(228, 66, 236, 72)),
         piece("pipes", [(288, 48, 304, 80)], 16, leave=fl, solid=True),
         piece("escalator", [(0, 64, 32, 104)], 8, leave=fl + ("949494",), run=net_escalator()),

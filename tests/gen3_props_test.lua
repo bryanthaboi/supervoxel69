@@ -376,6 +376,26 @@ local fresh = Props.signs({ outdoor = true, frlgProps = "celadon_city", midToSlo
 local reuse = Props.signs({ outdoor = true, frlgProps = "celadon_city", midToSlot = moved }, wide, hashed)
 check(same(fresh, reuse) and not same(fresh, plain), "a new slot table drops the memo")
 
+local Lv = D.sets.lavender_town
+local pierSign, pierGround = 0x002, Lv.posts[0x002][2]
+local pier = { [0] = { 0x12B, 0x12B, 0x12B }, { 0x2F0, pierSign, 0x2F1 }, { 0x301, 0x301, 0x301 } }
+local bgrP = { [0] = { [1] = 0x1111, [2] = 0x2222, [3] = 0x3333, [4] = 0x4444 } }
+local idxP = string.rep("\0", 6) .. string.char(4, 0) .. string.rep("\0", 4) .. string.rep("\0", 8)
+  .. slot(function() return 1 end) .. slot(function() return 2 end) .. slot(function() return 3 end)
+  .. slot(function(x, y) return (x >= 5 and x <= 10 and y >= 3 and y <= 13) and 4 or 2 end)
+local m2sP = { [pierGround] = 0, [0x2F0] = 1, [0x2F1] = 1, [0x301] = 1, [0x12B] = 2, [pierSign] = 3, [0x008] = 0 }
+local Lp = { width = 3, height = 3 }
+function Lp:cellAt(x, y) return { mid = pier[y][x + 1], coll = 0 } end
+local pr = Props.signs({ outdoor = true, frlgProps = "lavender_town", midToSlot = m2sP, water = { [0x12B] = true } },
+  Lp, { idx = idxP, bgr = bgrP })
+local ps = pr and pr[1 * 256 + 1]
+check(ps and ps.kind == "sign" and ps.ground == 0x2F1, "pier sign stands on the deck, not grass")
+local lawn = { [0] = { 0x008, 0x008, 0x008 }, { 0x008, pierSign, 0x2F1 }, { 0x301, 0x301, 0x301 } }
+function Lp:cellAt(x, y) return { mid = lawn[y][x + 1], coll = 0 } end
+local lr = Props.signs({ outdoor = true, frlgProps = "lavender_town", midToSlot = m2sP, water = {} },
+  Lp, { idx = idxP, bgr = bgrP })
+check(lr and lr[1 * 256 + 1] and lr[1 * 256 + 1].ground == pierGround, "sign beside grass keeps its grass ground")
+
 local ring = Props.clearFlood(5, 5, function(x, y) return x == 0 or y == 0 or x == 4 or y == 4 or (x == 2 and y == 1) end)
 local cleared = 0
 for _ in pairs(ring) do cleared = cleared + 1 end

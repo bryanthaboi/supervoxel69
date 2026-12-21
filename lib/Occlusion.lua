@@ -179,6 +179,13 @@ function Cutaway.visit(boxes, ox, oy, oz, eye, px, py, pz, snapNow, dt)
   end
 end
 
+function Cutaway.visitMaps(list, eye, px, py, pz, snapNow, dt)
+  for i = 1, #list do
+    local e = list[i]
+    Cutaway.visit(e.boxes, e.ox or 0, 0, e.oz or 0, eye, px, py, pz, snapNow, dt)
+  end
+end
+
 function Cutaway.intersects(x0, z0, x1, z1)
   for i = 1, Cutaway.count do
     local b = Cutaway.out[i]

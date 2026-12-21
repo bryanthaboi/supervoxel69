@@ -38,7 +38,20 @@ def tree_of(game):
 
 
 def tiles(tree, name):
-    return open(os.path.join(tree, "tilesets", name, "tiles.4bpp"), "rb").read()
+    raw = os.path.join(tree, "tilesets", name, "tiles.4bpp")
+    if os.path.exists(raw):
+        return open(raw, "rb").read()
+    from PIL import Image
+    im = Image.open(os.path.join(tree, "tilesets", name, "tiles.png"))
+    w, h = im.size
+    px = im.load()
+    out = bytearray()
+    for ty in range(h // 8):
+        for tx in range(w // 8):
+            for y in range(8):
+                for x in range(0, 8, 2):
+                    out.append(px[tx * 8 + x, ty * 8 + y] & 15 | (px[tx * 8 + x + 1, ty * 8 + y] & 15) << 4)
+    return bytes(out)
 
 
 def sweep(blob, data):
@@ -129,13 +142,15 @@ else:
     slots = dict(line.split() for line in open(os.path.join(E3, "frlg_layout_slots.txt")) if line.strip())
     for game in ("firered", "leafgreen"):
         tree = tree_of(game)
+        census = os.path.join(tree, "census.json")
+        named = {m["slot"]: m["id"] for m in json.load(open(census))["maps"]} if os.path.exists(census) else {}
         swept = past = 0
         for line in open(os.path.join(E3, "frlg_models.txt")):
             blob = zlib.decompress(open(os.path.join(E3, line.split()[0] + ".models.bin"), "rb").read())
             slot = slots.get(str(struct.unpack_from("<H", blob, 6)[0]))
             if not slot:
                 continue
-            hd = json.load(open(os.path.join(tree, "maps", slot, "header.json")))
+            hd = json.load(open(os.path.join(tree, "maps", named.get(slot, slot), "header.json")))
             data = (tiles(tree, hd["primaryTileset"]), tiles(tree, hd["secondaryTileset"]))
             swept += 1
             past += sum(1 for _, _, t in A.page_refs(blob) if (t if t < 640 else t - 640) * 32 >= len(data[t >= 640]))

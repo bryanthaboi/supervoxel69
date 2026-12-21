@@ -13,6 +13,7 @@ local MOUND, MOUND_MAX = 8, 24
 local DRY_RISE = 4
 -- 3ds_port/scripts/gen_voxel_relief.py:199
 local LIP, LIP_WIDTH, LIP_BACK = 6, 8, 8
+local SEA_LIFT = 8
 -- 3ds_port/scripts/voxel_cells.py:45
 local FOLIAGE = 0.5
 -- 3ds_port/scripts/voxel_cells.py:60
@@ -440,15 +441,37 @@ function Derive.levels(snap, roles)
       kind[i] = "land"
     end
   end
+  local fall = {}
+  if snap.fall and snap.mids and next(snap.fall) and not snap.transfer then
+    local R, ww, mids = snap.R or 0, snap.w or W, snap.mids
+    local function isFall(i) return snap.fall[mids[(floor(i / W) + R) * ww + i % W + R]] == true end
+    for x = 0, W - 1 do
+      local y = 0
+      while y < H do
+        local i = y * W + x
+        if not (kind[i] == "water" and isFall(i)) then
+          y = y + 1
+        else
+          local a = y
+          while y < H and kind[y * W + x] == "water" and isFall(y * W + x) do y = y + 1 end
+          local top = (a - 1) * W + x
+          if not (a > 0 and kind[top] == "relief" and isFall(top)) then
+            for yy = a, y - 1 do fall[yy * W + x] = true end
+          end
+        end
+      end
+    end
+  end
   -- 3ds_port/scripts/gen_voxel_relief.py:283
-  local seen, seas, linked = {}, {}, snap.sides or {}
+  local seen, seas, linked, bodyOf = {}, {}, snap.sides or {}, {}
   for i = 0, N - 1 do
-    if kind[i] == "water" and not seen[i] then
-      local body, stack, touch, direct = {}, { i }, nil, nil
+    if kind[i] == "water" and not seen[i] and not fall[i] then
+      local body, stack, touch, direct, rim = {}, { i }, nil, nil, nil
       seen[i] = true
       while #stack > 0 do
         local c = table.remove(stack)
         body[#body + 1] = c
+        bodyOf[c] = body
         local cx, cy = c % W, floor(c / W)
         if cx == 0 or cy == 0 or cx == W - 1 or cy == H - 1 then body.edge = true end
         if (cx == 0 and linked.west) or (cy == 0 and linked.north) or (cx == W - 1 and linked.east)
@@ -457,7 +480,9 @@ function Derive.levels(snap, roles)
           local nx, ny = cx + d[1], cy + d[2]
           if nx >= 0 and ny >= 0 and nx < W and ny < H then
             local n = ny * W + nx
-            if kind[n] == "water" then
+            if fall[n] then
+              body.feeds = true
+            elseif kind[n] == "water" then
               if not seen[n] then seen[n] = true stack[#stack + 1] = n end
             elseif kind[n] == "land" then
               if not touch or cell[n] < touch then touch = cell[n] end
@@ -470,6 +495,7 @@ function Derive.levels(snap, roles)
                 if kind[ay * W + ax] == "land" then
                   local v = cell[ay * W + ax] - 1
                   if not touch or v < touch then touch = v end
+                  if not rim or v + 1 < rim then rim = v + 1 end
                   break
                 end
               end
@@ -478,6 +504,7 @@ function Derive.levels(snap, roles)
         end
       end
       if body.linked and direct and not snap.transfer then touch = min(touch, direct - 1) end
+      body.rim = not direct and rim or nil
       for _, c in ipairs(body) do cell[c] = touch or 0 end
       if body.edge then seas[#seas + 1] = body end
     end
@@ -490,6 +517,54 @@ function Derive.levels(snap, roles)
   for _, body in ipairs(seas) do
     if not snap.transfer and cell[body[1]] - sea == 1 then
       for _, c in ipairs(body) do cell[c] = sea end
+    end
+  end
+  local falls = {}
+  if next(fall) then
+    local function landAt(x, y)
+      if x < 0 or y < 0 or x >= W or y >= H then return nil end
+      local c = y * W + x
+      return kind[c] == "land" and cell[c] or nil
+    end
+    local function beside(x, y, pick)
+      local best
+      for _, dx in ipairs({ -1, 1 }) do
+        local nx = x + dx
+        while nx >= 0 and nx < W and fall[y * W + nx] do nx = nx + dx end
+        local v = landAt(nx, y)
+        if v and (not best or pick(v, best)) then best = v end
+      end
+      return best
+    end
+    for x = 0, W - 1 do
+      local y = 0
+      while y < H do
+        if not fall[y * W + x] then
+          y = y + 1
+        else
+          local a = y
+          while y < H and fall[y * W + x] do y = y + 1 end
+          local b = y - 1
+          local above = a > 0 and bodyOf[(a - 1) * W + x] or nil
+          if above and above.feeds and above.rim and not above.edge and not snap.transfer and not above.raised then
+            above.raised = true
+            for _, c in ipairs(above) do cell[c] = above.rim end
+          end
+          falls[#falls + 1] = { x = x, a = a, b = b,
+            uc = above and (a - 1) * W + x or nil, dc = b + 1 < H and bodyOf[(b + 1) * W + x] and (b + 1) * W + x or nil }
+        end
+      end
+    end
+    for _, run in ipairs(falls) do
+      local x, a, b = run.x, run.a, run.b
+      local up = run.uc and cell[run.uc] or landAt(x, a - 1) or beside(x, a, function(v, w) return v > w end)
+      local down = run.dc and cell[run.dc] or landAt(x, b + 1) or beside(x, b, function(v, w) return v < w end)
+      if not up and not down then up, down = 0, -1 end
+      down = down or up - 1
+      up = up or down + 1
+      if up <= down then up = down + 1 end
+      run.up, run.down = up, down
+      for yy = a, b do cell[yy * W + x] = up end
     end
   end
   -- 3ds_port/scripts/gen_voxel_relief.py:322
@@ -528,7 +603,7 @@ function Derive.levels(snap, roles)
       end
     end
   end
-  return cell, kind, mounds
+  return cell, kind, mounds, falls, seas
 end
 
 Derive.SWEEPS = 24
@@ -1100,6 +1175,7 @@ function Derive.fixes(text, W, H)
   local out = { role = {}, level = {}, grid = {}, offset = {}, remove = {}, raise = {}, sea = {} }
   if type(text) ~= "string" then return out end
   for line in text:gmatch("[^\r\n]+") do
+    if line:match("^%s*sealift%s*$") then out.sealift = true end
     local op, at, rest = line:match("^%s*(%a+)%s+([%d,%-]+)%s*(.-)%s*$")
     local x0, y0, x1, y1
     if at then x0, y0, x1, y1 = rect(at) end
@@ -1295,7 +1371,7 @@ function Derive.build(snap)
     for i in pairs(T.match) do roles[i] = T.E3ds.role(T.P, i % W + T.dx, floor(i / W) + T.dy) end
   end
   for i, r in pairs(F.role) do roles[i] = r end
-  local cell, _, mounds = Derive.levels(snap, roles)
+  local cell, _, mounds, falls, seas = Derive.levels(snap, roles)
   local pin = {}
   if T then
     calibrate(W, H, cell, T, snap.cellBits)
@@ -1320,7 +1396,40 @@ function Derive.build(snap)
     cell[i] = v
     if roles[i] == R_CLIFF or roles[i] == R_SHELF then yield[i] = true end
   end
+  if F.sealift and not T then
+    local lift, low = {}, nil
+    for _, body in ipairs(seas) do
+      if body.linked then
+        for _, c in ipairs(body) do
+          lift[c] = true
+          if not low or cell[c] < low then low = cell[c] end
+        end
+      end
+    end
+    for i, v in pairs(F.level) do
+      if low and v <= low then lift[i] = true end
+    end
+    for c in pairs(lift) do cell[c] = cell[c] + SEA_LIFT / LEVEL end
+  end
   local shore = Derive.shoreCells(snap, roles, cell, T, F)
+  for _, run in ipairs(falls) do
+    local x, a, b = run.x, run.a, run.b
+    local up = run.uc and cell[run.uc] or cell[a * W + x]
+    local down = run.dc and cell[run.dc] or (up and up - (run.up - run.down))
+    if up and down and up <= down then up = down + 1 end
+    local span = (b - a + 1) * PER
+    for y = a, b do
+      local c = y * W + x
+      shore[c] = nil
+      if up and down and not (T and T.match[c]) and not F.level[c] and not F.grid[c] then
+        cell[c] = up
+        for j = 0, PER do
+          local v = up * LEVEL - (up - down) * LEVEL * ((y - a) * PER + j) / span
+          for k = 0, PER do pin[(y * PER + j) * (W * PER + 1) + x * PER + k] = v end
+        end
+      end
+    end
+  end
   for c, d in pairs(shore) do
     local x, y, v = c % W, floor(c / W), cell[c] * LEVEL
     for q = 0, (PER + 1) * (PER / 2 + 1) - 1 do

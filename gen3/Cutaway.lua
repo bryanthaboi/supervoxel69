@@ -54,7 +54,7 @@ end
 local function boxOf(blob, P, snap, p, base)
   local m = p.model
   local mesh = m.mesh
-  if m.span or mesh.nv == 0 then return nil end
+  if m.span or m.walkUnder or mesh.nv == 0 then return nil end
   local lift = doorLift(P, snap, p) or liftOf(P, p.x, p.y + m.h - 1)
   local x0, y0, z0, x1, y1, z1 = huge, huge, huge, -huge, -huge, -huge
   for i = 0, mesh.nv - 1 do

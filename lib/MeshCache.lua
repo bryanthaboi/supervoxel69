@@ -226,7 +226,7 @@ end
 
 local function walk(mod, rel, out)
   local okL, names = pcall(mod.list, mod, rel)
-  if not (okL and type(names) == "table") then return false end
+  if not (okL and type(names) == "table") then return false, rel .. " (unlisted)" end
   local sorted = {}
   for i, name in ipairs(names) do sorted[i] = name end
   table.sort(sorted)
@@ -234,13 +234,14 @@ local function walk(mod, rel, out)
     local path = rel .. "/" .. name
     local okI, info = pcall(mod.info, mod, path)
     if okI and info and info.type == "directory" then
-      if not walk(mod, path, out) then return false end
+      local ok, bad = walk(mod, path, out)
+      if not ok then return false, bad end
     elseif okI and info and info.type == "file" then
       local src = V.read(path)
-      if type(src) ~= "string" then return false end
+      if type(src) ~= "string" then return false, path .. " (unreadable)" end
       out[#out + 1] = path .. "=" .. md5(src)
     else
-      return false
+      return false, path .. " (" .. tostring(okI and info and info.type or "missing") .. ")"
     end
   end
   return true
@@ -303,6 +304,11 @@ function MeshCache.joinThreads()
   end
 end
 
+MeshCache.POOLS = {
+  red = "gen1", blue = "gen1", yellow = "gen1", gold = "gen2", silver = "gen2", crystal = "gen2",
+  firered = "frlg", leafgreen = "frlg", ruby = "rs", sapphire = "rs", emerald = "emerald",
+}
+
 local gbOnly = {
   Buildings = true, Gen12Trees = true, GeometryBuilder = true, VegetationBuilder = true,
   BookcaseBuilder = true, StairBuilder = true, StructureMatcher = true, BlockVariants = true,
@@ -314,7 +320,8 @@ local function fullRevision(dirs)
   local gba = V.generation == 3
   for _, dir in ipairs(dirs) do
     if not (gba and dir == "assets/vox") then
-      assert(walk(V.mod, dir, parts), "cannot hash " .. dir)
+      local ok, bad = walk(V.mod, dir, parts)
+      assert(ok, "cannot hash " .. tostring(bad or dir))
     end
   end
   for _, part in ipairs(parts) do
@@ -329,12 +336,12 @@ local function fullRevision(dirs)
   local canonical = V.require("GeometrySnapshot").canonical
   local deps = {}
   if gba then
-    deps.catalog = assert(scoped["gen3/RoomFixtures.lua"])
+    deps.catalog = assert(scoped["gen3/RoomFixtures.lua"], "missing gen3/RoomFixtures.lua")
     function deps.mesh(cmd)
       local s = cmd.snapshot
       return md5(canonical({ s.hash, s.pair, s.midToSlot, s.cols, s.atlasW, s.atlasH,
         s.water, s.counter, s.furniture, s.treeTier, s.rse, cmd.faceShade, cmd.paged,
-        s.indoor and deps.catalog, s.ladder }))
+        s.indoor and deps.catalog, s.ladder, ((s.mapId or ""):gsub("^%u%u_", "")) }))
     end
   else
     local heights = V.data("voxel_heights")

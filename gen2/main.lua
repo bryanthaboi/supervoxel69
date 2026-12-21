@@ -408,7 +408,7 @@ function loadingUi.glyph(image, x, y)
 end
 
 function loadingUi.width(text)
-  return require("src.render.Font").width(text)
+  return (require("src.render.Font").width(text))
 end
 
 Source.loadingUi = loadingUi

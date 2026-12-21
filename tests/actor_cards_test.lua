@@ -80,7 +80,7 @@ local function quad(x, y, w, h) return { getViewport = function() return x, y, w
 local art = image(256, 128)
 local spec = { image = art, quad = quad(64, 0, 64, 64), ox = 32, oy = 60, scale = 0.5 }
 
-check(exports.api == 1, "the exports say which version of the hook they are")
+check(exports.api == 2, "the exports say which version of the hook they are")
 check(exports.capturing() == false and exports.card({ image = art, x = 0, y = 0 }) == false,
   "outside a capture nothing is capturing and no card is taken")
 

@@ -24,10 +24,10 @@ for gen, version in ipairs({ "red", "gold", "firered" }) do
       borderRadius = function() checks = checks + 1 return 12 end,
       invalidate = function() invalidations = invalidations + 1 end },
     CacheIdentity = { md5 = tostring },
-    MeshCache = { moduleDirs = noop, treeHash = one },
+    MeshCache = { moduleDirs = noop, treeHash = one, POOLS = {} },
     FullStore = { open = function()
       opens = opens + 1
-      return { restore = one }
+      return { restore = one, migrate = noop }
     end },
   }
   local function get(name)

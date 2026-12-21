@@ -33,7 +33,7 @@ GENERAL = dict(
     tufts={0x00D: ("grass", 0x001), 0x004: ("flower", None)},
     posts={0x002: "sign", 0x003: "sign", 0x168: "sign", 0x169: "roundbox",
            0x135: "bollard", 0x136: "bollard"},
-    fences={0x0DF: ("metal", "EW", None), 0x0E7: ("metal", "EW", None),
+    fences={0x0DF: ("metal", "EW", None), 0x0E7: ("metal", "EW", None), 0x1F0: ("metal", "SW", 4),
             0x0D6: ("metal", "EW", None), 0x0D7: ("metal", "EW", None),
             0x0EC: ("metal", "ESW", 4), 0x0ED: ("metal", "ESW", 12), 0x0EE: ("metal", "ESW", 12),
             0x0EF: ("metal", "ESW", 4),
@@ -138,7 +138,13 @@ SETS = {
                                  0x328: ("rail", "NEW", 7.5), 0x329: ("rail", "EW", None), 0x32A: ("rail", "NEW", 7.5),
                                  0x32D: ("rail", "NEW", 7.5), 0x32E: ("rail", "NEW", 7.5),
                                  0x346: ("rail", "SEW", 7.5), 0x347: ("rail", "SEW", 7.5)}),
-    "lavender_town": dict(posts={0x2D8: "bollard"}, smalls={0x2E0: (None, None)}, nohead=(0x335,)),
+    "lavender_town": dict(posts={0x2D8: "bollard"}, smalls={0x2E0: (None, None)}, nohead=(0x335,),
+                          fences={0x336: ("metal", "ESW", (4, 12)), 0x337: ("metal", "ES", (4, 12)),
+                                  0x33E: ("metal", "NS", (4, 12)), 0x33F: ("metal", "NEW", (4, 12)),
+                                  0x2B1: ("metal", "EW", 0.5, 0x001), 0x2B2: ("metal", "EW", 0.5, 0x001),
+                                  0x2B3: ("metal", "EW", 0.5, 0x001), 0x2B4: ("metal", "EW", 0.5, 0x001),
+                                  0x2B5: ("metal", "EW", 0.5, 0x001), 0x2B6: ("metal", "EW", 0.5, 0x001),
+                                  0x2B7: ("metal", "EW", 0.5, 0x001)}),
     "indigo_plateau": dict(posts={0x2C6: "drum", 0x2C7: "drum", 0x2E8: "drum", 0x2E9: "drum",
                                   0x2EA: "drum", 0x2EB: "drum",
                                   0x29F: "bust", 0x2EF: "bust", 0x2E0: "statue"},
@@ -403,8 +409,14 @@ def build(root):
                 continue
             if m in posts:
                 problems.append("%s fence 0x%03X is also a post" % (sec, m))
-            fences[m] = (fam, arms, -1 if hx is None else hx, pick_ground(pair, m, cands),
-                         tuple(c for xz in stakes[0] for c in (tuple(xz) + (0,))[:3]) if stakes else None)
+            twin = None
+            if isinstance(hx, tuple):
+                hx, twin = hx
+            ground = None
+            if stakes and isinstance(stakes[0], int):
+                ground, stakes = stakes[0], stakes[1:]
+            fences[m] = (fam, arms, -1 if hx is None else hx, ground if ground is not None else pick_ground(pair, m, cands),
+                         tuple(c for xz in stakes[0] for c in (tuple(xz) + (0,))[:3]) if stakes else None, twin)
         lumps = {}
         for m, (kind, g) in spec["lumps"].items():
             if kind not in LUMPS or m in posts or m in fences:
@@ -441,7 +453,7 @@ def build(root):
         c = {}
         for kind, _ in posts.values():
             c[kind] = c.get(kind, 0) + 1
-        for fam, _, _, _, _ in fences.values():
+        for fam, *_ in fences.values():
             c["fence_" + fam] = c.get("fence_" + fam, 0) + 1
         for kind, _ in lumps.values():
             c["lump_" + kind] = c.get("lump_" + kind, 0) + 1
@@ -494,8 +506,9 @@ def lua(sets, keys):
         out.append("      tufts = { %s }," % ids(s["tufts"], lambda v: '{ "%s", 0x%03X }' % v))
         out.append("      posts = { %s }," % ids(s["posts"], lambda v: '{ "%s", 0x%03X }' % v))
         out.append("      heads = { %s }," % ids(s["heads"], lambda v: "0x%03X" % v))
-        out.append("      fences = { %s }," % ids(s["fences"], lambda v: '{ "%s", "%s", %g, 0x%03X%s }' % (
-            v[:4] + ((", { %s }" % ", ".join("%g" % c for c in v[4])) if v[4] is not None else "",))))
+        out.append("      fences = { %s }," % ids(s["fences"], lambda v: '{ "%s", "%s", %g, 0x%03X%s%s }' % (
+            v[:4] + ((", { %s }" % ", ".join("%g" % c for c in v[4])) if v[4] is not None else "",)
+            + ((", twin = %g" % v[5]) if v[5] is not None else "",))))
         out.append("      lumps = { %s }," % ids(s["lumps"], lambda v: '{ "%s", 0x%03X }' % v))
         out.append("      arms = { %s }," % ids(s["arms"], lambda v: "{ %d, 0x%03X }" % v))
         out.append("      joins = { %s }," % ids(s["joins"], lambda v: '"%s"' % v))

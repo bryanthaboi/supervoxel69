@@ -44,6 +44,7 @@ end
 
 function Source.drawFx(ctx, project, scale)
   if view.proxy.drawHealer then project = V.require("HealMachine").projectOther(project) end
+  project = V.require("ActorCards").fxProject(project, view.proxy)
   ctx.drawFx(project, scale)
 end
 
@@ -131,7 +132,7 @@ function loadingUi.print(text, x, y)
   shaded(drawText, text, x, y)
 end
 function loadingUi.glyph(image, x, y) shaded(drawImage, image, x, y) end
-function loadingUi.width(text) return require("src.render.Font").width(text) end
+function loadingUi.width(text) return (require("src.render.Font").width(text)) end
 
 Source.loadingUi = loadingUi
 

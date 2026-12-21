@@ -42,10 +42,9 @@ function GeometrySnapshot.derived(map)
   local RuntimeHooks = hooks()
   local GameVersion = engine("src.core.GameVersion")
   local TileRenderer = engine("src.render.TileRenderer")
-  local out = { gen = 1, version = "red", fixes = {} }
+  local out = { gen = 1, fixes = {} }
   if GameVersion then
     if GameVersion.generation then out.gen = tonumber(GameVersion.generation()) or 1 end
-    if GameVersion.get then out.version = tostring(GameVersion.get()) end
     if GameVersion.fixes then
       local ok, fixes = pcall(GameVersion.fixes)
       if ok and type(fixes) == "table" then out.fixes = copy(fixes, 0, {}) or {} end
@@ -81,6 +80,8 @@ function GeometrySnapshot.fromMap(map, extra)
     end
   end
   snap.tileset = copy(map.tileset, 0, seen)
+  if type(snap.map.def) == "table" then snap.map.def.source, snap.map.def.sram = nil, nil end
+  if type(snap.tileset) == "table" then snap.tileset.header, snap.tileset.source = nil, nil end
   for k, v in pairs(extra or {}) do snap[k] = v end
   return snap
 end

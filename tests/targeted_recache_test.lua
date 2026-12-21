@@ -40,7 +40,7 @@ local function run(expected, ids, sets, force)
   local V = { generation = 1, mod = mod, data = function() return heights end,
     read = function(path) return src[path] or path end }
   local finished, built, n = {}, {}, 0
-  local pool = { capacity = one }
+  local pool = { capacity = one, working = one }
   function pool.poll()
     local results = finished
     finished = {}
@@ -102,15 +102,15 @@ scenario("builder", function()
   run("ABC")
 end)
 scenario("target", function()
-  local index = files["full/red/complete"]
+  local index = assert(files["full/red/index"])
   assert(run("A", "A", nil, true).maps == 1)
   assert(run("AB", nil, "LOBBY", true).maps == 2)
-  assert(files["full/red/complete"] == index)
+  assert(files["full/red/index"] == index)
   run("")
   heights.tilesets.LOBBY.wall = { 12 }
   run("A", "A")
   run("B")
-  assert(not files["full/red/partial"])
+  assert(not files["full/red/targets"])
   local count = 0
   for path in pairs(files) do
     if path ~= "sv69-diag.txt" then count = count + 1 end
@@ -119,7 +119,7 @@ scenario("target", function()
   assert(not pcall(run, "", "UNKNOWN"))
   files = {}
   run("C", "C")
-  assert(not files["full/red/complete"])
+  assert(not files["full/red/index"])
   run("AB")
 end)
 scenario("inputs", function()

@@ -4,8 +4,14 @@ local Voxel3D = V.require("Voxel3D")
 
 local ActorCards = {}
 
-ActorCards.API = 1
+ActorCards.API = 2
 ActorCards.active = nil
+ActorCards.modeler = nil
+ActorCards.extras = nil
+ActorCards.XRAY = 16
+ActorCards.pose = {}
+ActorCards.scene = {}
+ActorCards.fx = { fly = false, rod = false }
 
 local function finite(v)
   return type(v) == "number" and v == v and v > -math.huge and v < math.huge
@@ -95,9 +101,126 @@ function ActorCards.billboard(i, c)
   return slot[1]
 end
 
+local function matrix(m)
+  if type(m) ~= "table" then return false end
+  for i = 1, 16 do
+    if not finite(m[i]) then return false end
+  end
+  return true
+end
+
+function ActorCards.draws(src, buf)
+  if type(src) ~= "table" then return nil end
+  buf = buf or {}
+  local n = 0
+  for i = 1, #src do
+    local d = src[i]
+    if type(d) ~= "table" or d.mesh == nil or not matrix(d.model) then return nil end
+    n = n + 1
+    local e = buf[n]
+    if not e then
+      e = { model = {} }
+      buf[n] = e
+    end
+    e.mesh, e.texture, e.outline = d.mesh, d.texture, d.outline
+    local m, dm = e.model, d.model
+    for k = 1, 16 do m[k] = dm[k] end
+  end
+  local hide = src.hide == true
+  if n == 0 and not (hide or src.fly == true or src.rod == true) then return nil end
+  buf.n = n
+  buf.hide = hide
+  buf.shadow = src.shadow ~= false and not hide
+  buf.fly, buf.rod = src.fly == true, src.rod == true
+  local xray = tonumber(src.xray)
+  buf.xray = finite(xray) and xray or ActorCards.XRAY
+  return buf
+end
+
+local function ask(fn, arg, buf)
+  local ok, res = pcall(fn, arg)
+  if not ok then return nil, res end
+  return ActorCards.draws(res, buf)
+end
+
+function ActorCards.model(buf)
+  local fn = ActorCards.modeler
+  if not fn then return nil end
+  return ask(fn, ActorCards.pose, buf)
+end
+
+function ActorCards.extra(buf)
+  local fn = ActorCards.extras
+  if not fn then return nil end
+  return ask(fn, ActorCards.scene, buf)
+end
+
+function ActorCards.claimFx(list)
+  local fx = ActorCards.fx
+  if list then
+    fx.fly = fx.fly or list.fly
+    fx.rod = fx.rod or list.rod
+  end
+end
+
+function ActorCards.fxProject(project, state)
+  local fx = ActorCards.fx
+  local p = state and state.player
+  if not (p and p.px and p.py and (fx.fly and state.flyAnim or fx.rod and state.fishing)) then
+    return project
+  end
+  local ax, ay = p.px + 8, p.py + 16
+  return function(wx, wy)
+    if wx == ax and wy == ay then return nil end
+    return project(wx, wy)
+  end
+end
+
+local metal = nil
+function ActorCards.metal()
+  if metal == nil then
+    local ok, name = pcall(love.graphics.getRendererInfo)
+    metal = ok and type(name) == "string" and name:lower():find("metal", 1, true) ~= nil or false
+  end
+  return metal
+end
+
+function ActorCards.cull(on)
+  local G = love.graphics
+  if ActorCards.metal() then G.setFrontFaceWinding(on and "cw" or "ccw") end
+  G.setMeshCullMode(on and "back" or "none")
+end
+
+local function drawList(list, pull)
+  for i = 1, list.n do
+    local d = list[i]
+    ActorCards.cull(true)
+    Voxel3D.draw(d.mesh, d.texture, d.model, pull, d.outline)
+  end
+end
+
+function ActorCards.drawModels(list, pull)
+  local ok, err = pcall(drawList, list, pull)
+  ActorCards.cull(false)
+  if not ok then error(err, 0) end
+end
+
+local function provider(field)
+  return function(fn)
+    if fn ~= nil and type(fn) ~= "function" then return false end
+    ActorCards[field] = fn
+    return true
+  end
+end
+
 function ActorCards.exports()
   return {
     api = ActorCards.API,
+    models = provider("modeler"),
+    extra = provider("extras"),
+    newMesh = function(verts, indices) return Voxel3D.newMesh(verts, indices) end,
+    Mat4 = V.require("Mat4"),
+    FORMAT = Voxel3D.FORMAT,
     capturing = function()
       return ActorCards.active ~= nil
     end,

@@ -3503,10 +3503,11 @@ local profile = {
       {
         frontEave = 1,
         id = "gen2_kanto_house",
-        roofBack = 2,
-        roofCycle = { 2, 27 },
-        roofFront = 4,
-        roofRows = 32,
+        ledge = { 24, 31 },
+        roofBack = 7,
+        roofCycle = { 5, 8 },
+        roofFront = 9,
+        roofRows = 16,
         slab = 4,
         tiles = {
           { 5, 6, 7, 7, 7, 7, 8, 9 },

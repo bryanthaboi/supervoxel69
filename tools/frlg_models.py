@@ -163,7 +163,7 @@ def shifted_mesh(B, first, count, dy):
     return em.pack_mesh(table, quads, tris)
 
 
-def merge(tree, scope, report, modelled_rooms):
+def merge(tree, scope, report, modelled_rooms, walked=frozenset()):
     lock = open(os.path.join(tree, ".merge.lock"), "w")
     fcntl.flock(lock, fcntl.LOCK_EX)
     lays = e3ds_export.layouts(tree)
@@ -188,6 +188,7 @@ def merge(tree, scope, report, modelled_rooms):
     names = area_names()
     totals = dict(skip=0, tile=0, palette=0, missing=0, runs=0, refloored=0)
     keys = sorted(by_key, key=lambda k: first_lid[k])
+    found = set()
     for key in keys:
         lid = first_lid[key]
         lay = lays[lid]
@@ -240,6 +241,9 @@ def merge(tree, scope, report, modelled_rooms):
                     continue
                 taken.setdefault(area, set()).update(cells)
                 feet.setdefault(area, set()).add(foot)
+                under = (lay["name"], pl[2], pl[3], w, h) in walked
+                if under:
+                    found.add((lay["name"], pl[2], pl[3], w, h))
                 if (area, mid) not in local_model:
                     w, h, ground, fv, vc, hb = B["models"][mid]
                     static = 1 if vc & 0x80000000 else 0
@@ -254,7 +258,7 @@ def merge(tree, scope, report, modelled_rooms):
                                 masks_out.append(B["masks"][f])
                             f = mask_local[(area, f)]
                         fts.append(f)
-                    flags = static | (2 if span and span[4] != span[5] else 0)
+                    flags = static | (2 if span and span[4] != span[5] else 0) | (4 if under else 0)
                     rec = bytearray(struct.pack("<BBHB", w, h, ground, flags))
                     rec += B["heights"][hb:hb + w * h] + struct.pack("<%dH" % (w * h), *fts) + B["quarters"][hb:hb + w * h]
                     if flags & 2:
@@ -313,6 +317,11 @@ def merge(tree, scope, report, modelled_rooms):
         print("%-40s %s %6d B page %dx%d placements %d tile %d pal %d refloored %d unresolved %d" % (
             lay["name"], key, size, W, H, nplace, stats["tile"], stats["palette"],
             stats.get("refloored", 0), stats["missing"]))
+    lost = sorted(u for u in walked if u not in found and (scope is None or u[0] in scope)
+                  and not any(lays[first_lid[k]]["name"] == u[0] for k in held))
+    if lost:
+        raise SystemExit("frlg_models: walk_under spec matches no placement: %s" % ", ".join(
+            "%s %d,%d %dx%d" % u for u in lost))
     listed = {}
     if os.path.exists(LIST):
         for line in open(LIST):
@@ -378,6 +387,12 @@ def modelled(tree):
     sys.path.insert(0, os.path.join(tree, "3ds_port", "scripts"))
     import voxel_building_specs as specs
     return {s["interior"]["layout"] for s in specs.SPECS if "interior" in s}
+
+
+def walked_under(tree):
+    modelled(tree)
+    import voxel_building_specs as specs
+    return {(s["layout"],) + tuple(s["rect"]) for s in specs.SPECS if s.get("walk_under")}
 
 
 def engine_ids(repo):
@@ -490,7 +505,7 @@ def main():
         if failed:
             print("frlg_models: generator failed for %s" % ", ".join(failed))
         scope = None
-    totals = merge(tree, scope, args.report, modelled(tree))
+    totals = merge(tree, scope, args.report, modelled(tree), walked_under(tree))
     return 1 if totals["missing"] or (not args.area and failed) else 0
 
 

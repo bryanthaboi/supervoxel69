@@ -96,7 +96,7 @@ function Models.parse(blob)
     for i = 1, n do
       local w, h = byte(blob, o + 1, o + 2)
       local m = { w = w, h = h, ground = u16(blob, o + 2), static = byte(blob, o + 5) % 2 == 1,
-        span = floor(byte(blob, o + 5) / 2) % 2 == 1, top = 0 }
+        span = floor(byte(blob, o + 5) / 2) % 2 == 1, walkUnder = floor(byte(blob, o + 5) / 4) % 2 == 1, top = 0 }
       o = o + 5
       local cells = w * h
       m.heights = o
@@ -280,7 +280,7 @@ local function kept(M, snap)
     for c = 0, m.w * m.h - 1 do
       if byte(M.blob, m.heights + c + 1) ~= 255 then cells = cells + 1 end
     end
-    m.drop = cells == 0 or m.top < Models.STACK_MIN_TOP or (m.mesh.nq + m.mesh.nt) / cells > Models.STACK_DENSITY
+    m.drop = cells == 0 or (m.top < Models.STACK_MIN_TOP and not m.walkUnder) or (m.mesh.nq + m.mesh.nt) / cells > Models.STACK_DENSITY
   end
 end
 
@@ -438,6 +438,22 @@ function Models.cellAt(key, x, y, snap)
   end
   memo[id] = hit
   return hit
+end
+
+function Models.solidAt(key, x, y, snap)
+  if not key or (snap and not snap.models) then return false end
+  local M = mainOf(snap and snap.modelKey or key)
+  if not M then return false end
+  for i = 1, #M.places do
+    local p = M.places[i]
+    local m = p.model
+    local lx, ly = x - p.x, y - p.y
+    if lx >= 0 and ly >= 0 and lx < m.w and ly < m.h and byte(M.blob, m.heights + ly * m.w + lx + 1) ~= 255
+      and (m.mesh.nq + m.mesh.nt > 0 or p.patch.nq + p.patch.nt > 0) and shown(M, snap, p) then
+      return true
+    end
+  end
+  return false
 end
 
 function Models.deckAt(key, fx, fz, elevation, snap)
@@ -981,6 +997,7 @@ local function roomPanels(blob, snap)
       if edge == "side" then corners[m] = p end
       if p.y == 0 and m.h <= 3 and m.w >= 7 then wall = p end
     end
+    if snap.key == "b1a8efa60cf85d1d9dad9e631c0e9bff" and edge == "side" then edge = false end
     if snap.key == "e179a5b3e8f6fd483c3b459300c042dd" then
       if p.x == 1 and p.y == 5 then edge = "divider" end
       if p.x == 1 and p.y == 8 then edge = "counter" end

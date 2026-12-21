@@ -19,6 +19,27 @@ function V.require(name) return assert(loadfile(ROOT .. "/lib/" .. name .. ".lua
 function V.gen3(name) return stubs[name] end
 local Cutaway = assert(loadfile(ROOT .. "/gen3/Cutaway.lua"))(V)
 
+do
+  local function s16(v)
+    if v < 0 then v = v + 65536 end
+    return string.char(v % 256, math.floor(v / 256))
+  end
+  local Q = stubs.Models.POS_Q
+  local blob = s16(0) .. s16(0) .. s16(0) .. string.rep("\0", 5)
+    .. s16(3 * Q) .. s16(Q) .. s16(3 * Q) .. string.rep("\0", 5) .. string.rep(string.char(26), 9)
+  local function canopy(walkUnder)
+    local m = { w = 3, h = 3, heights = 22, mesh = { verts = 0, nv = 2 }, walkUnder = walkUnder }
+    return { blob = blob, places = { { model = m, x = 35, y = 21, when = 0xFFFF, whenX = 0, whenY = 0, index = 1 } } }
+  end
+  local parsed = { roof = canopy(false), dock = canopy(true) }
+  local parse = stubs.Models.parse
+  stubs.Models.parse = function(s) return parsed[s] end
+  local roof = Cutaway.boxes({ models = "roof", W = 64, H = 64 })
+  check(roof and #roof == 1 and roof[1].gx == 35 * 16, "a roofed model gets a cutaway box")
+  check(Cutaway.boxes({ models = "dock", W = 64, H = 64 }) == nil, "a walk-under canopy gets no cutaway box")
+  stubs.Models.parse = parse
+end
+
 local function solid(x0, x1, z0, z1, top, w, h)
   local tops = {}
   for k = 1, w * h do tops[k] = top end

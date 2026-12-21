@@ -574,6 +574,49 @@ function Props.signs(snap, L, art)
     return list
   end
   local sk, sc = {}, {}
+  local palOf = {}
+  local function looksLike(g, m)
+    local gp, mp = pix(g), pix(m)
+    if not gp then return true end
+    if not mp then return false end
+    local cols = palOf[g]
+    if not cols then
+      cols = {}
+      for p = 0, 255 do cols[gp[p]] = true end
+      palOf[g] = cols
+    end
+    local hit = 0
+    for p = 0, 255 do if cols[mp[p]] then hit = hit + 1 end end
+    return hit >= 128
+  end
+  local function propMid(m)
+    return S.posts[m] or S.fences[m] or S.lumps[m] or S.parts[m] or S.heads[m] or S.tips[m] or S.smalls[m]
+  end
+  local ORDER = { 4, 3, 1, 2 }
+  local function deckSoil(x, y, g)
+    local seen, count, n = {}, {}, 0
+    for _, d in ipairs(ORDER) do
+      local nx, ny = x + NX[d], y + NY[d]
+      local m = mt(nx, ny)
+      if m then
+        if looksLike(g, m) then return g end
+        local c = L:cellAt(nx, ny)
+        if not (snap.water and snap.water[m]) and not propMid(m)
+          and not (okP and (Perm.of(c.coll) == Perm.WALL or Perm.isLedge(c.coll))) then
+          if not count[m] then
+            n = n + 1
+            seen[n], count[m] = m, 0
+          end
+          count[m] = count[m] + 1
+        end
+      end
+    end
+    local best, top = g, 0
+    for i = 1, n do
+      if count[seen[i]] > top then best, top = seen[i], count[seen[i]] end
+    end
+    return best
+  end
   local function soilAt(x, y, g)
     local best, top, k = g, 0, 0
     for d = 1, 4 do
@@ -590,7 +633,8 @@ function Props.signs(snap, L, art)
         if sc[j] > top then best, top = e, sc[j] end
       end
     end
-    return top >= 3 and best or g
+    if top >= 3 then return best end
+    return deckSoil(x, y, g)
   end
   local heads = memo.heads
   local function headAt(x, y, below, bare)
@@ -622,7 +666,9 @@ function Props.signs(snap, L, art)
   }
   local function fenceAt(x, y)
     local m = mt(x, y)
-    return m and not modelled(x, y) and (S.fences[m] or junctions and junctions[m]) or nil
+    local f = m and (S.fences[m] or junctions and junctions[m])
+    if not f or (Models ~= nil and Models.solidAt(snap.modelKey, x, y, snap)) then return nil end
+    return f
   end
   local cycling = snap.mapId == "FR_ROUTE_17"
   local function joinAt(x, y)
@@ -714,11 +760,16 @@ function Props.signs(snap, L, art)
       elseif fence then
         local arms = fence.fixed and Fences.allowed(fence[2]) or Fences.connect(joinAt, x, y)
         local fam = D.families[fence[1]]
+        local parts = fence[5] and Fences.stakes(fam, fence[5])
+          or Fences.plan(fam, arms == 0 and fence[2] == "EW" and Fences.E + Fences.W or arms, fence[3])
+        local ns = arms % 2 + (floor(arms / 4) % 2) * 4
+        if fence.twin and not fence[5] and ns > 0 then
+          for _, p in ipairs(Fences.plan(fam, ns, fence.twin)) do parts[#parts + 1] = p end
+        end
         out[y * 256 + x] = { x = x, y = y, ground = fence[4], headGround = 0, kind = "fence",
-          fence = { fam = fam, arms = arms, parts = fence[5] and Fences.stakes(fam, fence[5])
-            or Fences.plan(fam, arms == 0 and fence[2] == "EW" and Fences.E + Fences.W or arms, fence[3]) } }
+          fence = { fam = fam, arms = arms, parts = parts } }
         n = n + 1
-        sig[#sig + 1] = x .. "," .. y .. ":" .. m .. "/" .. fence[4] .. "/f" .. arms
+        sig[#sig + 1] = x .. "," .. y .. ":" .. m .. "/" .. fence[4] .. "/f" .. arms .. (fence.twin and "t" .. fence.twin or "")
       elseif m and S.arms and S.arms[m] and S.posts[mt(x + S.arms[m][1], y + 2) or -1] and not modelled(x, y) then
         local arm = S.arms[m]
         local ek, k = extrasKey(x, y, arm[2])

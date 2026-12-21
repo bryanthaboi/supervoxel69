@@ -55,7 +55,7 @@ end
 
 local GameVersion = {}
 function GameVersion.generation() return current.derived.gen or 1 end
-function GameVersion.get() return current.derived.version or "red" end
+function GameVersion.get() error("game version is not a mesh input", 2) end
 function GameVersion.fixes() return current.derived.fixes or {} end
 
 local Logger = { warn = function() end, info = function() end }

@@ -31,6 +31,15 @@ local function channel(name)
   return ok and ch or nil
 end
 
+local function report(what, err)
+  state.lastError = tostring(err)
+  local msg = what .. ": " .. state.lastError
+  print("[warn] " .. msg)
+  if not V.require then return end
+  local ok, Diag = pcall(V.require, "Diag")
+  if ok and type(Diag) == "table" and Diag.report then pcall(Diag.report, "workers", msg) end
+end
+
 local function platform()
   local ok, Platform = pcall(require, "src.core.Platform")
   if ok and Platform and Platform.detect then
@@ -87,7 +96,7 @@ function WorkerPool.start()
     if thread then
       state.threads[#state.threads + 1] = thread
     else
-      print("[warn] voxel geometry worker failed to start: " .. tostring(err))
+      report("voxel geometry worker failed to start", err)
     end
   end
   if #state.threads == 0 then
@@ -102,6 +111,18 @@ function WorkerPool.start()
       Lifecycle.registerProcessShutdown(WorkerPool.shutdown)
     end
   end
+  return true
+end
+
+function WorkerPool.lastError()
+  return state.lastError
+end
+
+function WorkerPool.retry()
+  if state.started then return false end
+  state.failed = false
+  state.threads = {}
+  state.lastError = nil
   return true
 end
 
@@ -159,7 +180,7 @@ local function checkThreads()
     local okE, err = pcall(thread.getError, thread)
     local okR, running = pcall(thread.isRunning, thread)
     if (okE and err) or (okR and running == false) then
-      print("[warn] voxel geometry worker died: " .. tostring(err or "exited"))
+      report("voxel geometry worker died", err or "exited")
       table.remove(state.threads, i)
       died = true
     end
@@ -260,6 +281,7 @@ function WorkerPool._resetForTests()
   state.threads = {}
   state.started = false
   state.failed = false
+  state.lastError = nil
   state.nextGen = 1
   state.inFlight, state.count = {}, 0
   state.heaps = {}

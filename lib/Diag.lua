@@ -170,7 +170,7 @@ function Diag.report(kind, detail, block, notify)
     Diag.alert = "3D unavailable (" .. Diag.reason .. ")"
     noticeLeft = Diag.NOTICE_FRAMES
   elseif notify then
-    Diag.alert = "3D drawing failed (" .. tostring(reason or kind) .. ")"
+    Diag.alert = (kind == "cache" and "voxel cache failed (" or "3D drawing failed (") .. tostring(reason or kind) .. ")"
     noticeLeft = Diag.NOTICE_FRAMES
   end
   if V.mod and V.mod.log and V.mod.log.warn then

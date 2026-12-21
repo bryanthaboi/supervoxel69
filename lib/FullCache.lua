@@ -205,7 +205,6 @@ end
 
 local function poll()
   local results, lost = Pool.poll()
-  assert(not (lost and next(lost)), "geometry worker stopped")
   for _, res in ipairs(results) do
     local job = pending[res.gen]
     if job and res.kind == "done" then
@@ -216,6 +215,9 @@ local function poll()
     elseif res.records then
       V.require("GeometryStream").releaseRecords(res.records)
     end
+  end
+  if (lost and next(lost)) or not (Pool.working() or (not next(pending) and Mesh.threaded())) then
+    error("geometry workers stopped: " .. tostring(Pool.lastError() or "shut down"))
   end
 end
 
@@ -442,10 +444,10 @@ local function layoutCatalog(source, ids)
   local parts, sheets = { dependencies.catalog }, {}
   for _, id in ipairs(ids) do
     local def = source.data.maps[id]
-    local layout = assert(Map.ensureMidLayout(source, id, def), id)
+    local layout = assert(Map.ensureMidLayout(source, id, def), "missing layout " .. id)
     local pair = snapshot.pairOf(def)
     if not sheets[pair] then
-      local ts = assert(snapshot.tileset(def), pair)
+      local ts = assert(snapshot.tileset(def), "missing tileset " .. tostring(pair))
       sheets[pair] = snapshot.artOf(ts).hash
       Native.trim(Map.pinnedPairs, 6)
     end
@@ -459,7 +461,8 @@ local function layoutCatalog(source, ids)
 end
 
 local function install(game)
-  assert(Mesh.threaded(), "geometry workers unavailable")
+  full.current = "Checking files"
+  if not Mesh.threaded() then error("geometry workers unavailable: " .. tostring(Pool.lastError() or "no threads")) end
   local version = GameVersion.get()
   maps = V.generation == 2 and game.data.gen2Maps or game.data.maps
   scripts = game.data.gen2Scripts
@@ -479,15 +482,27 @@ local function install(game)
     tree, why, dependencies = Cache.treeHash(dirs, true)
     if why == "pending" then coroutine.yield() end
   until why ~= "pending"
-  full.current = "Checking files"
   local source, defs, catalog
   if gba and dependencies and not targets then
     source, defs = detached(game)
     catalog = layoutCatalog(source, ids)
   end
+  local manifest = assert(V.read("manifest.json"), "cannot read manifest.json")
+  local main = assert(V.read("main.lua"), "cannot read main.lua")
+  assert(tree, "missing source hash")
+  local pool = Cache.POOLS[version] or version
+  local siblings = {}
+  for other, name in pairs(Cache.POOLS) do
+    if name == pool then siblings[#siblings + 1] = other end
+  end
+  table.sort(siblings)
   full.store = V.require("FullStore").open(V.mod.cache, version, table.concat({
-    V.read("manifest.json"), V.read("main.lua"), assert(tree, "missing source hash"),
-    version, rev, profile }, "|"), catalog or table.concat(ids, ","))
+    manifest, main, tree, version, rev, profile }, "|"), catalog or table.concat(ids, ","), {
+    pool = pool, siblings = siblings, kinds = { mesh = true, relief = true, tree = true },
+    strip = gba and "^%u%u_" or nil,
+    revision = table.concat({ manifest, main, tree, tostring(profile), pool,
+      gba and tostring(rev) or "" }, "|") })
+  full.store.migrate(coroutine.yield)
   if targets or (dependencies and not gba) or not full.store.restore(coroutine.yield) then
     if gba then
       V.gen3("Derive").resetCache()
@@ -539,6 +554,7 @@ function full.step(game)
   Diag.note("cache_ready", full.ready == true)
   Diag.note("cache_maps", full.maps)
   Diag.note("cache_rebuilt_meshes", full.rebuiltMeshes)
+  Diag.note("cache_pool_hits", full.store and full.store.poolHits)
   Diag.note("cache_error", full.error)
   Diag.note("mesh_hits", full.hits)
   Diag.note("mesh_misses", full.misses)
@@ -572,7 +588,8 @@ function full.step(game)
     if not ok then
       full.error = tostring(err)
       print("SuperVoxel69: " .. full.error)
-      Diag.report("cache", full.error, false, true)
+      Diag.report("cache", { error = full.error, stage = full.current or "start",
+        done = full.done, total = full.total }, false, true)
       return true
     end
     if err == "waiting" or Pool.capacity() == 0 then break end
@@ -581,7 +598,12 @@ function full.step(game)
 end
 
 function full.toggle()
-  if full.error then profile, full.error = nil, nil else full.paused = not full.paused end
+  if full.error then
+    profile, full.error = nil, nil
+    Pool.retry()
+  else
+    full.paused = not full.paused
+  end
 end
 
 local function coverScreen(g, game)
