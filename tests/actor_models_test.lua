@@ -54,6 +54,11 @@ local Voxel3D = {
   beginGhost = function() note("beginGhost") end,
   blobPosition = function(x, z) return x, z end,
 }
+local function realCull()
+  local V3 = os.getenv("SV69_VOXEL3D") or ROOT .. "/lib/Voxel3D.lua"
+  return assert(loadfile(V3))({ require = function(n) return n == "Mat4" and Mat4 or {} end }).cull
+end
+Voxel3D.cull = realCull()
 function Voxel3D.newMesh(verts, map) return { verts = verts, map = map } end
 function Voxel3D.pushQuad(map, n)
   local b = n * 4
@@ -216,12 +221,14 @@ check(table.concat(log, ",", 1, 5) == "cull:back,draw,cull:back,draw,cull:none",
   "back culling is set again for every draw (" .. table.concat(log, ",") .. ")")
 
 renderer = "Metal"
+Voxel3D.cull = realCull()
 local AC2 = assert(loadfile(ACTOR_CARDS))(V)
 log = {}
 AC2.drawModels(AC2.draws({ { mesh = "M", model = Mat4.identity() } }, {}), 0)
 check(table.concat(log, ",") == "wind:cw,cull:back,draw,wind:ccw,cull:none",
   "on Metal the winding flips around culled draws (" .. table.concat(log, ",") .. ")")
 renderer = "OpenGL"
+Voxel3D.cull = realCull()
 local AC3 = assert(loadfile(ACTOR_CARDS))(V)
 log = {}
 AC3.drawModels(AC3.draws({ { mesh = "M", model = Mat4.identity() } }, {}), 0)

@@ -25,9 +25,10 @@ local function harness(pool, threaded, read, treeHash)
     MeshCache = { moduleDirs = noop, treeHash = treeHash or one, POOLS = {} }, FullStore = { open = function() return store end },
     Derive = { resetCache = noop }, Windows = { resetMasks = noop }, ModelTex = { resetPages = noop, drain = noop },
     Scene = { reset = noop, source = { prepare = function(map) return { mapId = map.id } end } },
-    Snapshot = { indoor = yes, tileset = function() return { midToSlot = {} } end, build = function()
-      return { pair = "room", W = 1, H = 1, w = 1, R = 0, mids = { [0] = 1 } }
-    end },
+    Snapshot = { indoor = yes, tileset = function() return { midToSlot = {} } end, pristine = function(ts) return ts end,
+      build = function()
+        return { pair = "room", W = 1, H = 1, w = 1, R = 0, mids = { [0] = 1 } }
+      end },
     LayoutVariants = { each = noop },
   }
   local reports = {}

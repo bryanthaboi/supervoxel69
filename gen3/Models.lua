@@ -358,7 +358,11 @@ function Models.extras(snap, extras, extraOf)
   local M = snap.models and Models.parse(snap.models)
   if not M then return end
   local cells = grid(M, snap)
-  for key, hit in pairs(cells) do
+  local keys = {}
+  for key in pairs(cells) do keys[#keys + 1] = key end
+  table.sort(keys)
+  for _, key in ipairs(keys) do
+    local hit = cells[key]
     local x, y = key % 256, floor(key / 256)
     local g, own = groundOf(M, snap, x, y, hit)
     if type(g) == "string" and not extraOf[g] then

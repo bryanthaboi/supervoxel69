@@ -543,6 +543,19 @@ do
     end
   end
   check(p and lo == 0 and hi == 6 * Models.POS_Q, "One Island network machine stands its full six tiles, side frames included")
+  local console = placeOf("LAYOUT_ONE_ISLAND_POKEMON_CENTER_1F", 12, 3, 6)
+  local front, back = -math.huge, math.huge
+  for _, q in ipairs(p and console and { p, console } or {}) do
+    local mesh = q.model.mesh
+    for i = 0, mesh.nv - 1 do
+      local o = mesh.verts + i * 11
+      if s16(M.blob, o + 2) * 16 > Models.POS_Q then
+        local z = q.y * Models.POS_Q + s16(M.blob, o + 4)
+        if q == p then front = math.max(front, z) else back = math.min(back, z) end
+      end
+    end
+  end
+  check(front >= back, "One Island network machine's tank stands against its console, no floor between them")
 end
 
 local graves = { [2] = 85, [3] = 60, [4] = 62, [5] = 58, [6] = 74, [7] = 145 }

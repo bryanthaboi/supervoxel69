@@ -176,19 +176,8 @@ function ActorCards.fxProject(project, state)
   end
 end
 
-local metal = nil
-function ActorCards.metal()
-  if metal == nil then
-    local ok, name = pcall(love.graphics.getRendererInfo)
-    metal = ok and type(name) == "string" and name:lower():find("metal", 1, true) ~= nil or false
-  end
-  return metal
-end
-
 function ActorCards.cull(on)
-  local G = love.graphics
-  if ActorCards.metal() then G.setFrontFaceWinding(on and "cw" or "ccw") end
-  G.setMeshCullMode(on and "back" or "none")
+  Voxel3D.cull(on and "back" or "none")
 end
 
 local function drawList(list, pull)

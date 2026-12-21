@@ -232,7 +232,8 @@ end
 local function submit(cmd, kind, key, atlasDef)
   wait(false)
   if atlasDef then
-    local ts = assert(V.gen3("Snapshot").tileset(atlasDef), "missing tileset " .. cmd.mapId)
+    local Snapshot = V.gen3("Snapshot")
+    local ts = Snapshot.pristine(assert(Snapshot.tileset(atlasDef), "missing tileset " .. cmd.mapId))
     cmd.atlas = { midToSlot = ts.midToSlot, imageData = ts.imageData, overImageData = ts.overImageData }
   end
   cmd.warm, cmd.wantBlob, cmd.key = true, true, key
@@ -359,7 +360,7 @@ local function buildGBA(game, id, relief)
       seen[snap.pair] = true
       local ts = assert(Snapshot.tileset(def), "missing tileset " .. id)
       if dependencies then full.store.bind("tree", snap.pair, snap.art.hash) end
-      image("tree", snap.pair, function() return V.gen3("Trees").imageData(ts) end):release()
+      image("tree", snap.pair, function() return V.gen3("Trees").imageData(Snapshot.pristine(ts)) end):release()
     end
     local cmd = V.gen3("Scene").source.prepare({ id = id, snap = snap })
     if relief then

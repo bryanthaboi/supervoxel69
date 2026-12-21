@@ -266,7 +266,7 @@ local function newBundle(game, rootId, def, R)
   b.jobs = {}
   for i, e in ipairs(b.entries) do b.jobs[i] = e.job end
   local ts = Snapshot.tileset(def)
-  b.edge = { Snapshot.edgeColor(def, ts) }
+  b.edge = { Snapshot.edgeColor(def, ts, rootId) }
   b.palette = Snapshot.palette(ts)
   b.outdoor = Snapshot.outdoor(def)
   b.indoor = Snapshot.indoor(def)
@@ -978,12 +978,12 @@ local function graded(r, g, b)
   return c(r), c(g), c(b)
 end
 
-local function setEdge(b)
+local function setEdge(b, cx, cy, vw, vh)
   local e = b.edge
   if not (e and e[1]) and not b.edgeLate then
     local ts = Snapshot.tileset(b.def, true)
     if ts then
-      e = { Snapshot.edgeColor(b.def, ts) }
+      e = { Snapshot.edgeColor(b.def, ts, b.rootId) }
       b.edge, b.edgeLate = e, true
     end
   end
@@ -992,12 +992,14 @@ local function setEdge(b)
     Voxel3D.setEdgeBox()
     return
   end
-  local r, g, bl = VoidBlend.update(b, nil, e[1], e[2], e[3])
+  local L = b.def.midLayout
+  local r, g, bl = e[1], e[2], e[3]
+  if e[4] and cx then r, g, bl = Snapshot.edgeMix(e[4], r, g, bl, L.width, L.height, cx / 16, cy / 16, vw / 16, vh / 16) end
+  r, g, bl = VoidBlend.update(b, nil, r, g, bl)
   if not b.outdoor then r, g, bl = graded(r, g, bl) end
   local tint = Voxel3D.tint
   if tint then r, g, bl = r * tint[1], g * tint[2], bl * tint[3] end
   Voxel3D.setEdge(r, g, bl)
-  local L = b.def.midLayout
   local stop = math.max(32, b.R * 16)
   local lift = (b.entries[1].lift or 0) * 16
   Voxel3D.setEdgeBox(0, lift, L.width * 16, L.height * 16 + lift, stop * 0.5, stop)
@@ -1159,7 +1161,7 @@ function Scene.render(state, w, h, vw, vh)
   Voxel3D.glassMask, Voxel3D.glassNight = nil, 0
   Voxel3D.glassPhase, Voxel3D.glassGlint = 0, 0
   Voxel3D.fog = nil
-  setEdge(b)
+  setEdge(b, state.camX + vw / 2, state.camY + vh / 2, vw, vh)
 
   Actors.waveLift = Water.enabled() and not waterCtx.still and Water.WAVE_HEIGHT or 0
   Actors.capture(state.game, vw, vh, state.camX, state.camY)

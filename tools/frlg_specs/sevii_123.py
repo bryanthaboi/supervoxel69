@@ -377,7 +377,7 @@ def net_center_room():
         piece("healer", [(48, 14, 80, 46)], 14, leave=NET_WALL + fl, foot=54, against=32, side=(50, 29, 53, 31)),
         piece("phone", [(112, 23, 128, 44)], 12, leave=NET_WALL + fl, foot=54, against=32, side=(118, 35, 125, 38)),
         piece("pc", [(144, 8, 160, 40)], 24, leave=NET_WALL + fl, back=32),
-        piece("tank", [(192, 15, 288, 62)], 17, leave=NET_WALL + fl + ("e6bd73",), back=32),
+        piece("tank", [(192, 15, 288, 62)], 17, leave=NET_WALL + fl + ("e6bd73",), foot=76, against=32),
         piece("console", [(192, 62, 288, 96)], 14, leave=fl, solid=True, side=(228, 66, 236, 72)),
         piece("pipes", [(288, 48, 304, 80)], 16, leave=fl, solid=True),
         piece("escalator", [(0, 64, 32, 104)], 8, leave=fl + ("949494",), run=net_escalator()),

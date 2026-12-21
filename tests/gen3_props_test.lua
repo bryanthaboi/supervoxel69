@@ -395,6 +395,18 @@ function Lp:cellAt(x, y) return { mid = lawn[y][x + 1], coll = 0 } end
 local lr = Props.signs({ outdoor = true, frlgProps = "lavender_town", midToSlot = m2sP, water = {} },
   Lp, { idx = idxP, bgr = bgrP })
 check(lr and lr[1 * 256 + 1] and lr[1 * 256 + 1].ground == pierGround, "sign beside grass keeps its grass ground")
+local pierEnd = { [0] = { 0x2F3, 0x2F5, 0x12B }, { 0x2F0, pierSign, 0x12B }, { 0x2F8, 0x2FA, 0x12B } }
+local m2sC = {}
+for k, v in pairs(m2sP) do m2sC[k] = v end
+for _, m in ipairs({ 0x2F2, 0x2F3, 0x2F5, 0x2F8, 0x2FA }) do m2sC[m] = 1 end
+function Lp:cellAt(x, y) return { mid = pierEnd[y][x + 1], coll = 0 } end
+local cr = Props.signs({ outdoor = true, frlgProps = "lavender_town", midToSlot = m2sC, water = { [0x12B] = true } },
+  Lp, { idx = idxP, bgr = bgrP })
+check(cr and cr[1 * 256 + 1] and cr[1 * 256 + 1].ground == 0x2F2, "pier corner sign takes the corner piece its 2x2 blocks imply")
+m2sC[0x2F2] = nil
+local cn = Props.signs({ outdoor = true, frlgProps = "lavender_town", midToSlot = m2sC, water = { [0x12B] = true } },
+  Lp, { idx = idxP, bgr = bgrP })
+check(cn and cn[1 * 256 + 1] and cn[1 * 256 + 1].ground == 0x2F0, "an implied piece with no art falls back to the plurality neighbour")
 
 local ring = Props.clearFlood(5, 5, function(x, y) return x == 0 or y == 0 or x == 4 or y == 4 or (x == 2 and y == 1) end)
 local cleared = 0

@@ -109,6 +109,35 @@ check(face and face[3] == 16 and face[23] == 0 and r10.grid[56 * 24 + 8] and r10
   "Rock Tunnel south face and mouth run from the rock top down to the beach")
 check(r10.role[74 * 24 + 15] == Derive.ROLE.floor, "Route 10 tower floor pin kept")
 
+package.loaded["src.core.GameVersion"] = { get = function() return "firered" end }
+package.loaded["src.core.game3.void_fill"] = { mode = "map", PRIMARY = "general",
+  primaryFor = function() return "general" end, borderFor = function() return nil end }
+local Snapshot = V.gen3("Snapshot")
+local ROCK, SEA = 0x2A0, 0x1D9
+local edgeTs = { cols = 2, midToSlot = { [ROCK] = 0, [SEA] = 1 },
+  imageData = { getPixel = function(_, x) if x < 16 then return 0.8, 0.7, 0.5, 1 end return 0.2, 0.4, 0.9, 1 end } }
+local kindleL = { width = 24, height = 140, borderMids = { SEA, SEA, SEA, SEA }, borderWidth = 2, borderHeight = 2 }
+function kindleL.cellAt(_, _, y) return { mid = y < 10 and ROCK or SEA } end
+local kindle = { mapType = 1, pair = "p", midLayout = kindleL }
+local KINDLE = "SEVII_ONE_ISLAND_KINDLE_ROAD"
+local function near(v, w, eps) return math.abs(v - w) < eps end
+local function rock(r, g, b, eps) eps = eps or 1e-6 return r and near(r, 0.8, eps) and near(g, 0.7, eps) and near(b, 0.5, eps) end
+local function sea(r, g, b, eps) eps = eps or 1e-6 return r and near(r, 0.2, eps) and near(g, 0.4, eps) and near(b, 0.9, eps) end
+local function mixed(fn, ...) local r, g, b = Snapshot.edgeMix(...) return fn(r, g, b, 1e-3) end
+check(sea(Snapshot.edgeColor(kindle, edgeTs)), "Kindle base edge colour stays the sea border")
+check(rock(Snapshot.edgeColor(kindle, edgeTs, KINDLE, "north")), "Kindle edge past the north ring is the extended rock")
+check(sea(Snapshot.edgeColor(kindle, edgeTs, KINDLE, "east")), "Kindle edge past the east ring stays sea")
+check(sea(Snapshot.edgeColor(kindle, edgeTs, "FR_ROUTE_4", "north")), "a map with no extend keeps its border edge colour")
+local sides = Snapshot.edgeSides and Snapshot.edgeSides(kindle, edgeTs, KINDLE)
+check(sides and rock(sides.north[1], sides.north[2], sides.north[3]) and not (sides.south or sides.west or sides.east),
+  "Kindle has a rock edge on the north side only")
+check(Snapshot.edgeSides and Snapshot.edgeSides(kindle, edgeTs, "FR_ROUTE_4") == nil, "maps with no extend have no side edges")
+check(Snapshot.edgeMix and mixed(rock, sides, 0.2, 0.4, 0.9, 24, 140, 12, 1, 16, 12),
+  "the summit view fades into rock past the north ring")
+check(Snapshot.edgeMix and mixed(sea, sides, 0.2, 0.4, 0.9, 24, 140, 21, 50, 16, 12),
+  "the east shore view still fades into sea")
+check(Snapshot.edgeMix and mixed(sea, nil, 0.2, 0.4, 0.9, 24, 140, 12, 1, 16, 12), "no side edges leave the colour alone")
+
 if failed > 0 then
   print(("gen3_sevii_relief_test: %d failed"):format(failed))
   os.exit(1)

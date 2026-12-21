@@ -353,7 +353,10 @@ function Trees.extras(snap, extras, extraOf)
   local clear = not t.tuftArt and Trees.tuftClear(snap) or nil
   if not (clear or t.tuftArt) then return end
   local tm = t.tuftMids()
-  for i in pairs(wanted) do
+  local ids = {}
+  for i in pairs(wanted) do ids[#ids + 1] = i end
+  table.sort(ids)
+  for _, i in ipairs(ids) do
     local c, floorMid = clear, tm[i] == SHAPE and SHAPE_FLOOR or nil
     if t.tuftArt then
       local shape
@@ -467,7 +470,7 @@ function Trees.texture(ts)
   if hit then hit.image:release() end
   local d
   if V.full and V.full.store then
-    d = V.full.image("tree", ts.pair, function() return Trees.imageData(ts) end)
+    d = V.full.image("tree", ts.pair, function() return Trees.imageData(V.gen3("Snapshot").pristine(ts)) end)
   else
     d = Trees.imageData(ts)
   end

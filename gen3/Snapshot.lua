@@ -122,6 +122,35 @@ function Snapshot.tileset(def, lazy)
   return ts
 end
 
+local pristine = {}
+Snapshot.PRISTINE_KEEP = 8
+
+local function bakeLayer(blob, bgr, transparent)
+  local Pack = require("src.import.gba.native_pack")
+  local idx = assert(Pack.decodeIdx(blob))
+  local rgba, w, h = Pack.bakeRgba(idx, Pack.palsToRgb8(bgr), { transparentZero = transparent })
+  return love.image.newImageData(w, h, "rgba8", rgba)
+end
+
+function Snapshot.pristine(ts)
+  for i, hit in ipairs(pristine) do
+    if hit.ts == ts and hit.idx == ts.idxBlob and hit.over == ts.overBlob and hit.bgr == ts.bgr then
+      if i > 1 then
+        table.remove(pristine, i)
+        table.insert(pristine, 1, hit)
+      end
+      return hit.view
+    end
+  end
+  assert(ts.idxBlob and ts.bgr, "tileset has no index data")
+  local view = { pair = ts.pair, cols = ts.cols, rows = ts.rows, midToSlot = ts.midToSlot, bgr = ts.bgr,
+    imageData = bakeLayer(ts.idxBlob, ts.bgr, false),
+    overImageData = ts.overImageData and ts.overBlob and bakeLayer(ts.overBlob, ts.bgr, true) or nil }
+  table.insert(pristine, 1, { ts = ts, idx = ts.idxBlob, over = ts.overBlob, bgr = ts.bgr, view = view })
+  while #pristine > Snapshot.PRISTINE_KEEP do table.remove(pristine) end
+  return view
+end
+
 function Snapshot.world(game, rootId, R)
   local Map = mods()
   return Map.computeWorld(game.data.maps, rootId, 1, R, R, function(id, d) Map.ensureMidLayout(game, id, d) end)
@@ -505,14 +534,31 @@ function Snapshot.seams(snap, world, W, H)
   return table.concat(sig, ";")
 end
 
-function Snapshot.edgeColor(def, ts)
+local function edgeRow(L, side)
+  local W, H = L.trueWidth or L.width, L.trueHeight or L.height
+  local out = {}
+  if side == "north" or side == "south" then
+    local y = side == "north" and 0 or H - 1
+    for x = 0, W - 1 do out[#out + 1] = L:cellAt(x, y).mid end
+  else
+    local x = side == "west" and 0 or W - 1
+    for y = 0, H - 1 do out[#out + 1] = L:cellAt(x, y).mid end
+  end
+  return out
+end
+
+Snapshot.EDGE_SIDES = { "north", "south", "west", "east" }
+
+function Snapshot.edgeColor(def, ts, mapId, side)
   if not (ts and ts.imageData and def and def.midLayout) then return nil end
   local L = def.midLayout
   local r, g, b, n = 0, 0, 0, 0
   local data = ts.imageData
   local fill = Snapshot.border(L, ts)
   if fill == false then return 0, 0, 0 end
-  for _, mid in ipairs(fill and fill.mids or L.borderMids or {}) do
+  local mids = fill and fill.mids or L.borderMids or {}
+  if mapId and side and Snapshot.extendFixes(mapId)[side] then mids = edgeRow(L, side) end
+  for _, mid in ipairs(mids) do
     local slot = ts.midToSlot[mid]
     if slot then
       local sx, sy = (slot % ts.cols) * 16, math.floor(slot / ts.cols) * 16
@@ -525,12 +571,43 @@ function Snapshot.edgeColor(def, ts)
     end
   end
   if n == 0 then return nil end
-  return r / n, g / n, b / n
+  return r / n, g / n, b / n, not side and Snapshot.edgeSides(def, ts, mapId) or nil
 end
 
 function Snapshot.openBorder(def, ts)
   local r, g, b = Snapshot.edgeColor(def, ts)
   return r ~= nil and r + g + b > 0
+end
+
+function Snapshot.edgeSides(def, ts, mapId)
+  if not mapId then return nil end
+  local extend, out = Snapshot.extendFixes(mapId), nil
+  for _, side in ipairs(Snapshot.EDGE_SIDES) do
+    if extend[side] then
+      local r, g, b = Snapshot.edgeColor(def, ts, mapId, side)
+      if r then
+        out = out or {}
+        out[side] = { r, g, b }
+      end
+    end
+  end
+  return out
+end
+
+Snapshot.EDGE_REACH = 1
+
+function Snapshot.edgeMix(sides, r, g, b, W, H, x, y, vw, vh)
+  if not sides then return r, g, b end
+  local d = { north = y - vh, south = H - y - vh / 2, west = x - vw / 2, east = W - x - vw / 2 }
+  local near = math.huge
+  for _, side in ipairs(Snapshot.EDGE_SIDES) do near = math.min(near, d[side]) end
+  local sr, sg, sb, sw = 0, 0, 0, 0
+  for _, side in ipairs(Snapshot.EDGE_SIDES) do
+    local w = math.exp((near - d[side]) / Snapshot.EDGE_REACH)
+    local c = sides[side]
+    sr, sg, sb, sw = sr + w * (c and c[1] or r), sg + w * (c and c[2] or g), sb + w * (c and c[3] or b), sw + w
+  end
+  return sr / sw, sg / sw, sb / sw
 end
 
 function Snapshot.palette(ts)

@@ -99,6 +99,13 @@ end
 
 local put
 
+local function keyOrder(a, b)
+  local ta, tb = type(a), type(b)
+  if ta ~= tb then return ta < tb end
+  if ta == "boolean" then return not a and b end
+  return a < b
+end
+
 local function putTable(t, out, depth)
   local n = numberArray(t)
   if n then
@@ -108,7 +115,14 @@ local function putTable(t, out, depth)
     return
   end
   local keys = {}
-  for k in pairs(t) do keys[#keys + 1] = k end
+  for k in pairs(t) do
+    local tk = type(k)
+    if tk ~= "number" and tk ~= "string" and tk ~= "boolean" then
+      error("module blob cannot key by a " .. tk, 0)
+    end
+    keys[#keys + 1] = k
+  end
+  table.sort(keys, keyOrder)
   out[#out + 1] = "t" .. word(#keys)
   for _, k in ipairs(keys) do
     put(k, out, depth + 1)

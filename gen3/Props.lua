@@ -593,6 +593,16 @@ function Props.signs(snap, L, art)
     return S.posts[m] or S.fences[m] or S.lumps[m] or S.parts[m] or S.heads[m] or S.tips[m] or S.smalls[m]
   end
   local ORDER = { 4, 3, 1, 2 }
+  local function deckMid(m)
+    return m ~= nil and not (snap.water and snap.water[m]) and not propMid(m)
+  end
+  local function deckAt(x, y)
+    local m = mt(x, y)
+    if not deckMid(m) then return nil end
+    local c = L:cellAt(x, y)
+    if okP and (Perm.of(c.coll) == Perm.WALL or Perm.isLedge(c.coll)) then return nil end
+    return m
+  end
   local function deckSoil(x, y, g)
     local seen, count, n = {}, {}, 0
     for _, d in ipairs(ORDER) do
@@ -600,9 +610,7 @@ function Props.signs(snap, L, art)
       local m = mt(nx, ny)
       if m then
         if looksLike(g, m) then return g end
-        local c = L:cellAt(nx, ny)
-        if not (snap.water and snap.water[m]) and not propMid(m)
-          and not (okP and (Perm.of(c.coll) == Perm.WALL or Perm.isLedge(c.coll))) then
+        if deckAt(nx, ny) then
           if not count[m] then
             n = n + 1
             seen[n], count[m] = m, 0
@@ -611,6 +619,18 @@ function Props.signs(snap, L, art)
         end
       end
     end
+    local votes, pick = {}, nil
+    for dx = -1, 1, 2 do
+      for dy = -1, 1, 2 do
+        local h, v, c = deckAt(x + dx, y), deckAt(x, y + dy), deckAt(x + dx, y + dy)
+        if h and v and c then
+          local p = h + v - c
+          votes[p] = (votes[p] or 0) + 1
+          if votes[p] == 2 then pick = pick == nil and p or false end
+        end
+      end
+    end
+    if pick and pick >= 0 and deckMid(pick) and pix(pick) then return pick end
     local best, top = g, 0
     for i = 1, n do
       if count[seen[i]] > top then best, top = seen[i], count[seen[i]] end

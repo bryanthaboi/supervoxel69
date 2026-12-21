@@ -9,6 +9,21 @@ local PixelCanvas = V.require("PixelCanvas")
 
 local Voxel3D = {}
 
+local metal = nil
+function Voxel3D.metal()
+  if metal == nil then
+    local ok, name = pcall(love.graphics.getRendererInfo)
+    metal = ok and type(name) == "string" and name:lower():find("metal", 1, true) ~= nil or false
+  end
+  return metal
+end
+
+function Voxel3D.cull(mode)
+  local G = love.graphics
+  if Voxel3D.metal() then G.setFrontFaceWinding(mode == "none" and "ccw" or "cw") end
+  G.setMeshCullMode(mode)
+end
+
 Voxel3D.FORMAT = {
   { "VertexPosition", "float", 3 },
   { "VertexTexCoord", "float", 2 },
@@ -995,7 +1010,7 @@ function Voxel3D.beginScene(w, h, cx, cy, vw, vh, sky, slot)
     love.graphics.clear(0, 0, 0, 0, true, true)
   end
   love.graphics.setDepthMode("lequal", true)
-  love.graphics.setMeshCullMode("none")
+  Voxel3D.cull("none")
   love.graphics.setShader(sh)
   love.graphics.setColor(1, 1, 1, 1)
   sendFrameUniforms(sh)
@@ -1339,9 +1354,9 @@ function Voxel3D.draw(mesh, texture, model, pull, outline)
   love.graphics.draw(mesh)
   if outline then
     outline:setTexture(texture)
-    love.graphics.setMeshCullMode("front")
+    Voxel3D.cull("front")
     love.graphics.draw(outline)
-    love.graphics.setMeshCullMode("none")
+    Voxel3D.cull("none")
   end
 end
 
@@ -1392,7 +1407,7 @@ function Voxel3D.endScene()
   if not active then return nil end
   love.graphics.setShader()
   love.graphics.setDepthMode()
-  love.graphics.setMeshCullMode("none")
+  Voxel3D.cull("none")
   restoreCanvas(prevCanvas)
   prevCanvas = nil
   active, activeShader = false, nil

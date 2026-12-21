@@ -21,6 +21,11 @@ local function tileset()
   end
   return Native._pairs.room
 end
+local views = setmetatable({}, { __mode = "k" })
+local function pristine(ts)
+  views[ts] = views[ts] or { midToSlot = ts.midToSlot, imageData = pixels(), overImageData = pixels() }
+  return views[ts]
+end
 
 local jobs, busy, complete = 0, false, false
 local pool = {}
@@ -28,8 +33,10 @@ function pool.capacity() return busy and 0 or 1 end
 pool.working = yes
 function pool.submit(cmd)
   local ts = assert(Native._pairs.room, "submitted an evicted atlas")
-  assert(cmd.atlas.imageData == ts.imageData and not ts.imageData.released, "stale lower layer")
-  assert(cmd.atlas.overImageData == ts.overImageData and not ts.overImageData.released, "stale upper layer")
+  local view = assert(views[ts], "submitted the live atlas instead of its pristine view")
+  assert(not ts.imageData.released and not ts.overImageData.released, "stale atlas")
+  assert(cmd.atlas.imageData == view.imageData and cmd.atlas.overImageData == view.overImageData,
+    "submitted layers that are not the current atlas's pristine view")
   assert(cmd.atlas.midToSlot == ts.midToSlot)
   jobs, busy = jobs + 1, true
   return jobs
@@ -52,7 +59,7 @@ local modules = {
   MeshCache = { moduleDirs = noop, treeHash = one, POOLS = {} }, FullStore = { open = function() return store end },
   Derive = { resetCache = noop }, Windows = { resetMasks = noop }, ModelTex = { resetPages = noop, drain = noop },
   Scene = { reset = noop, source = { prepare = function(map) return { mapId = map.id } end } },
-  Snapshot = { indoor = yes, tileset = tileset, build = function()
+  Snapshot = { indoor = yes, tileset = tileset, pristine = pristine, build = function()
     tileset()
     return { pair = "room", W = 1, H = 1, w = 1, R = 0, mids = { [0] = 1 } }
   end },
