@@ -246,3 +246,4 @@ end
 
 mod.exports.version = mod.version
 mod.exports.lib = V
+mod.exports.actors = V.require("ActorCards").exports()

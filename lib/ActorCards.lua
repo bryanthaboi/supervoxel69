@@ -1,0 +1,113 @@
+local V = ...
+
+local Voxel3D = V.require("Voxel3D")
+
+local ActorCards = {}
+
+ActorCards.API = 1
+ActorCards.active = nil
+
+local function finite(v)
+  return type(v) == "number" and v == v and v > -math.huge and v < math.huge
+end
+
+local function number(v, default)
+  v = tonumber(v)
+  if finite(v) then return v end
+  return default
+end
+
+local function dims(img) return img:getDimensions() end
+local function viewport(q) return q:getViewport() end
+
+function ActorCards.read(spec, out)
+  if type(spec) ~= "table" then return nil end
+  local img = spec.image
+  if img == nil then return nil end
+  local ok, iw, ih = pcall(dims, img)
+  if not (ok and finite(iw) and finite(ih) and iw > 0 and ih > 0) then return nil end
+  local qx, qy, qw, qh = 0, 0, iw, ih
+  if spec.quad ~= nil then
+    local okQ, x, y, w, h = pcall(viewport, spec.quad)
+    if not (okQ and finite(x) and finite(y) and finite(w) and finite(h)) then return nil end
+    qx, qy, qw, qh = x, y, w, h
+  end
+  if qw <= 0 or qh <= 0 then return nil end
+  local scale = number(spec.scale, 1)
+  if scale <= 0 then return nil end
+  local ox, oy = number(spec.ox, qw / 2), number(spec.oy, qh)
+  if oy <= 0 then return nil end
+  out = out or {}
+  out.image = img
+  out.u0, out.u1 = qx / iw, (qx + qw) / iw
+  out.v0, out.v1 = qy / ih, (qy + qh) / ih
+  out.left, out.right = ox * scale, (qw - ox) * scale
+  out.up, out.down = oy * scale, (qh - oy) * scale
+  if spec.flip then
+    out.u0, out.u1 = out.u1, out.u0
+    out.left, out.right = out.right, out.left
+  end
+  out.shadow = spec.shadow ~= false
+  return out
+end
+
+local function field(e, k) return e[k] end
+
+function ActorCards.of(e, out)
+  if e == nil then return nil end
+  local ok, f = pcall(field, e, "voxelCard")
+  if not ok or f == nil then return nil end
+  local spec = f
+  if type(f) == "function" then
+    local okF, s = pcall(f, e)
+    if not okF then return nil end
+    spec = s
+  end
+  return ActorCards.read(spec, out)
+end
+
+local billboards = {}
+
+function ActorCards.billboard(i, c)
+  local slot = billboards[i]
+  if not slot then
+    local verts = {}
+    for k = 1, 4 do verts[k] = { 0, 0, 0, 0, 0, 1 } end
+    local ok, m = pcall(love.graphics.newMesh, Voxel3D.FORMAT, verts, "triangles", "dynamic")
+    if not ok then return nil end
+    local map = {}
+    Voxel3D.pushQuad(map, 0)
+    m:setVertexMap(map)
+    slot = { m, verts }
+    billboards[i] = slot
+  end
+  local v = slot[2]
+  local x0, x1 = 8 - c.left, 8 + c.right
+  local p = v[1]
+  p[1], p[2], p[3], p[4], p[5] = x0, -c.down, 0, c.u0, c.v1
+  p = v[2]
+  p[1], p[2], p[3], p[4], p[5] = x1, -c.down, 0, c.u1, c.v1
+  p = v[3]
+  p[1], p[2], p[3], p[4], p[5] = x1, c.up, 0, c.u1, c.v0
+  p = v[4]
+  p[1], p[2], p[3], p[4], p[5] = x0, c.up, 0, c.u0, c.v0
+  slot[1]:setVertices(v)
+  return slot[1]
+end
+
+function ActorCards.exports()
+  return {
+    api = ActorCards.API,
+    capturing = function()
+      return ActorCards.active ~= nil
+    end,
+    card = function(spec)
+      local A = ActorCards.active
+      if not A then return false end
+      local ok, taken = pcall(A.card, spec)
+      return ok and taken == true
+    end,
+  }
+end
+
+return ActorCards

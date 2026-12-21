@@ -7,6 +7,7 @@ local ChunkMesher = V.require("ChunkMesher")
 local MeshPrefetchPolicy = V.require("MeshPrefetchPolicy")
 local AtlasPrewarmPolicy = V.require("AtlasPrewarmPolicy")
 local SpriteBillboards = V.require("SpriteBillboards")
+local ActorCards = V.require("ActorCards")
 local TileShape = V.require("TileShape")
 local TerrainAtlas = V.require("TerrainAtlas")
 local Voxel = V.require("VoxelState")
@@ -259,7 +260,16 @@ end
 
 VoxelScene.drawEntity = drawEntity
 
-local function drawGhost(p)
+local function drawCard(p, i)
+  local mesh = ActorCards.billboard(i, p.card)
+  if not mesh then return false end
+  Voxel3D.draw(mesh, p.card.image, billboardMatrix(p.px, p.py, p.gh + (p.lift or 0), false),
+               billboardPull())
+  return true
+end
+
+local function drawGhost(p, i)
+  if p.card then return drawCard(p, i) end
   local def = p.sprite.def
   if VoxAssets.forSprite(def.image) or propMesh(def) then return end
   local frame, mirror = frameFor(def, p.facing, p.phase, p.flip,
@@ -608,6 +618,8 @@ local function collectPoses(state)
       p.lift = hop - vy
     end
     p.colors, p.voxColors = info.spriteColors, info.voxColors
+    p.cardBuf = p.cardBuf or {}
+    p.card = ActorCards.of(g.npc, p.cardBuf)
     p.isPlayer = false
     posed[posedCount] = p
   end
@@ -634,6 +646,8 @@ local function collectPoses(state)
         p.lift = hop - vy
       end
       p.colors, p.voxColors = baseInfo.spriteColors, baseInfo.voxColors
+      p.cardBuf = p.cardBuf or {}
+      p.card = ActorCards.of(e, p.cardBuf)
       p.isPlayer = e == state.player
       if p.isPlayer then me = p end
       posed[posedCount] = p
@@ -738,6 +752,12 @@ local function drawFigures(map, ox, oz, atlas, figPull)
 end
 
 local function poseBox(p)
+  local c = p.card
+  if c then
+    local y = p.gh + (p.lift or 0)
+    return p.px + 8 - c.left - 16, math.min(p.gh, y) - c.down - 8, p.py - c.up - 16,
+           p.px + 8 + c.right + 16, y + c.up + 16, p.py + 32
+  end
   local def = p.sprite.def
   local fw, fh = def.frameWidth or 16, def.frameHeight or 16
   local y = p.gh + (p.lift or 0)
@@ -794,8 +814,14 @@ local function drawCast(state)
   Voxel3D.glass(false)
   for i = 1, posedCount do
     local p = posed[i]
-    if poseInView(p) then drawEntity(p.sprite, p.px, p.py, p.facing, p.phase, p.flip, p.gh,
-               p.colors, p.lift, p.voxColors, p.frameOverride) end
+    if poseInView(p) then
+      if p.card then
+        drawCard(p, i)
+      else
+        drawEntity(p.sprite, p.px, p.py, p.facing, p.phase, p.flip, p.gh,
+                   p.colors, p.lift, p.voxColors, p.frameOverride)
+      end
+    end
   end
   if firstMember then
     love.graphics.push("all")
@@ -902,7 +928,7 @@ local function decalPass()
   local eps = Voxel3D.BLOB_EPS
   for i = 1, posedCount do
     local p = posed[i]
-    if poseInView(p) then
+    if poseInView(p) and not (p.card and not p.card.shadow) then
       local x, z = Voxel3D.blobPosition(p.anchorX or p.px, p.anchorY or p.py)
       SpriteBillboards.blobAdd(x + 8, p.gh + eps, z + 8)
     end
@@ -916,7 +942,7 @@ local function ghostPass()
   Voxel3D.beginGhost()
   for i = 1, posedCount do
     local p = posed[i]
-    if poseInView(p) then drawGhost(p) end
+    if poseInView(p) then drawGhost(p, i) end
   end
   Voxel3D.endGhost()
 end
