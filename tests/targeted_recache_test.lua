@@ -9,7 +9,11 @@ end
 love = { data = { hash = digest, encode = function(_, _, s) return s end } }
 require("src.core.GameVersion").set("red")
 package.loaded["src.render.Pipelines"] = { level = one }
-package.loaded["src.render.Assets"] = { image = one }
+local pixels, prepared = "indices", 0
+package.loaded["src.render.Assets"] = { image = one, imageData = function(path)
+  return { getString = function() return path == "FOREST" and pixels or "fixed" end }
+end }
+package.loaded["src.world.Map"] = { new = function(def, tileset) return { id = def.id, def = def, tileset = tileset } end }
 package.loaded["src.render.TileRenderer"] = {}
 local files, cache = {}, {}
 function cache:read(path) return files[path] end
@@ -35,7 +39,7 @@ for id, set in pairs({ A = "LOBBY", B = "LOBBY", C = "FOREST" }) do
   tilesets[set] = { id = set, image = set, walkable = {} }
 end
 local game = { data = { maps = maps, tilesets = tilesets } }
-local pixels, tier = "indices", "full"
+local tier = "full"
 local function run(expected, ids, sets, force)
   local V = { generation = 1, mod = mod, data = function() return heights end,
     read = function(path) return src[path] or path end }
@@ -57,6 +61,7 @@ local function run(expected, ids, sets, force)
     DayNight = {}, TerrainAtlas = { invalidate = noop, key = one, prewarm = noop },
     ChunkMesher = { threaded = one, invalidate = noop, treeTier = function() return tier end,
       borderRadius = one, prepare = function(_, map)
+        prepared = prepared + 1
         return { mapId = map.id, snapshot = { map = map.def, tileset = map.tileset },
           pixels = { getString = function() return map.id == "C" and pixels or "fixed" end } }
       end },
@@ -92,6 +97,9 @@ scenario("prop", function()
   run("AB")
 end)
 scenario("unchanged", function()
+  prepared = 0
+  run("")
+  assert(prepared == 0, "an unchanged cache was walked map by map: " .. prepared)
   src["data/voxel_heights.lua"] = "format only"
   run("")
 end)
@@ -108,6 +116,7 @@ scenario("target", function()
   assert(files["full/red/index"] == index)
   run("")
   heights.tilesets.LOBBY.wall = { 12 }
+  src["data/voxel_heights.lua"] = "wall"
   run("A", "A")
   run("B")
   assert(not files["full/red/targets"])

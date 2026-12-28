@@ -42,7 +42,7 @@ local function roofOf(world, tileKey)
 end
 
 local function loadSource(world, tileset, tileKey)
-  local data = Assets.imageData(tileset.image)
+  local data = Assets.imageData(tileset.image):clone()
   local roof = roofOf(world, tileKey)
   if roof and roof.image then
     local roofData = Assets.imageData(roof.image)

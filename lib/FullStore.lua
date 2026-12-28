@@ -122,12 +122,14 @@ function Store.open(cache, game, revision, catalog, shared)
     local list = read("index")
     if not list or (shared and list:sub(1, #header) ~= header) then return false end
     local checked, ok = {}, true
+    local seen, count = 0, select(2, list:gsub("\n", "")) - (shared and 1 or 0)
     lines(list, function(path, size, head, isPooled)
       if not ok then return end
       local _, actual = read(path, head, isPooled and head or nil)
       if actual ~= size then ok = false return end
       checked[path] = { actual, head, isPooled }
-      step()
+      seen = seen + 1
+      step(seen, count)
     end)
     if not (ok and next(checked)) then return false end
     for path, entry in pairs(checked) do

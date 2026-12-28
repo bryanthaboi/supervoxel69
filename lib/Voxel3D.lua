@@ -206,7 +206,7 @@ local SHADER = [[
     if (cutGhost > 0.5) {
       if (vCut <= 0.0) discard;
     } else if (vCut > 0.0) discard;
-    vec4 p = Texel(tex, tc);
+    vec4 p = Texel(tex, VaryingTexCoord.st);
     if (p.a < 0.5) discard;
     if (indexedMode > 1.5 && p.r > 0.83) discard;
     p.rgb = resolveIndex(p.rgb);
@@ -219,9 +219,9 @@ local SHADER = [[
     rgb *= 1.0 - gridDark * voxelSeam(vGrid);
 #endif
 #ifndef VOXEL_LITE
-    float glass = Texel(glassMask, tc).a * glassOn;
+    float glass = Texel(glassMask, VaryingTexCoord.st).a * glassOn;
     if (glass > 0.0) {
-      float sweep = sin(tc.x * glassSize.x * 0.8 - glassPhase);
+      float sweep = sin(VaryingTexCoord.x * glassSize.x * 0.8 - glassPhase);
       float glint = pow(max(sweep, 0.0), 20.0) * 0.55 * glassGlint;
       vec3 pane = mix(rgb, vec3(0.93, 0.97, 1.0), glint * glass);
       float shine = dot(p.rgb, vec3(0.299, 0.587, 0.114));
@@ -240,7 +240,7 @@ local SHADER = [[
       return vec4(ghostColor, a) * color;
     }
     if (ghost > 1.5) {
-      float cover = Texel(cutMask, sc / love_ScreenSize.xy).a;
+      float cover = Texel(cutMask, love_PixelCoord / love_ScreenSize.xy).a;
       float visibility = cover > 0.0 ? max(0.0, 1.0 - (1.0 - cover) / cutDash.z) : 1.0;
       return vec4(ghostColor, visibility) * color;
     }
@@ -252,7 +252,7 @@ local SHADER = [[
     if (cutOn < -0.5 || (cutOn > 0.5 && vWorld.y < 0.1)) {
       float line = footprint(footA) * (1.0 - cutY.x);
       if (abs(cutOn) > 1.5) line = max(line, footprint(footB) * (1.0 - cutY.y));
-      if (line > 0.0) rgb = mix(rgb, cutInk, line * stroke(sc));
+      if (line > 0.0) rgb = mix(rgb, cutInk, line * stroke(love_PixelCoord));
       float mat = doorMat(cutDoorA.zw, cutDoorZ.x) * (1.0 - cutY.x);
       if (abs(cutOn) > 1.5) mat = max(mat, doorMat(cutDoorB.zw, cutDoorZ.y) * (1.0 - cutY.y));
       if (mat > 0.0) rgb = mix(rgb, cutInk, 0.9 * mat / cutDash.z);

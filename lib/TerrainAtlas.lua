@@ -73,7 +73,7 @@ local function staticAtlas(map)
   staticUse[key] = useClock
   if cache[key] then return cache[key], cacheData[key] end
   local function index()
-    local out = Assets.imageData(map.tileset.image)
+    local out = Assets.imageData(map.tileset.image):clone()
     local perRow = map.tileset.tilesPerRow or 16
     if aliases then
       local src = out:clone()

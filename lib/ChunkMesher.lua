@@ -80,10 +80,7 @@ local function pixelsFor(map)
   pixelCache[path] = data
   pixelOrder[#pixelOrder + 1] = path
   while #pixelOrder > ChunkMesher.PIXEL_CACHE do
-    local old = table.remove(pixelOrder, 1)
-    local d = pixelCache[old]
-    if d and d.release then pcall(d.release, d) end
-    pixelCache[old] = nil
+    pixelCache[table.remove(pixelOrder, 1)] = nil
   end
   return data or nil
 end
@@ -967,11 +964,7 @@ function ChunkMesher.invalidate(mapId)
   for _, item in ipairs(applyQueue) do MeshRuntime.discard(item.st) end
   applyQueue = {}
   Structures.invalidate()
-  for path, d in pairs(pixelCache) do
-    if d and d.release then pcall(d.release, d) end
-    pixelCache[path] = nil
-  end
-  pixelOrder = {}
+  pixelCache, pixelOrder = {}, {}
 end
 
 function ChunkMesher.stats()

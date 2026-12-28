@@ -430,7 +430,7 @@ vec2 waveUV(vec2 tc, vec2 col) {
 
 EFFECT_PREC vec4 effect(EFFECT_PREC vec4 color, Image tex, EFFECT_PREC vec2 tc,
             EFFECT_PREC vec2 sc) {
-  vec2 uv = sc / love_ScreenSize.xy;
+  vec2 uv = love_PixelCoord / love_ScreenSize.xy;
   vec4 selfC = vp * vec4(vBent, 1.0);
   float selfZ = selfC.z / selfC.w * 0.5 + 0.5;
   if (selfZ > Texel(depthTex, uv).r + 2e-4) discard;
@@ -444,7 +444,7 @@ EFFECT_PREC vec4 effect(EFFECT_PREC vec4 color, Image tex, EFFECT_PREC vec2 tc,
   relief(sheet, view, hit, col, face, axis);
   vec3 surf = vec3(col.x + 0.5, hit.y, col.y + 0.5);
 
-  vec4 p = Texel(tex, waveUV(tc, col));
+  vec4 p = Texel(tex, waveUV(VaryingTexCoord.st, col));
   if (p.a < 0.5) discard;
   vec3 base = tileColor(p.rgb);
   if (paletteWater > 0.5) {

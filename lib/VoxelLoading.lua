@@ -3,6 +3,7 @@ local Voxel = V.require("VoxelState")
 local Loading = {}
 
 Loading.TEXT = "BUILDING VOXELS"
+Loading.CHECK_TEXT = "LOADING VOXELS"
 Loading.HOLD_FRAMES = 6
 Loading.STALE_AFTER = 0.25
 Loading.EASE_CAP = 0.9
@@ -238,7 +239,8 @@ local function drawBox(g, face, u, x, y, percent, build)
   local tx, ty, lh = face.textX or 8, face.textY or 16, face.lineH or 16
   local label = Loading.TEXT
   if build then
-    label = build.error and "CACHE FAILED" or build.paused and "PAUSED" or label
+    label = build.error and "CACHE FAILED" or build.paused and "PAUSED"
+      or build.building and label or Loading.CHECK_TEXT
     local hint = build.error and "ENTER RETRY" or build.paused and "ENTER RESUME" or "ESC PAUSE"
     if V.require("WorkerPool").constrained() then
       hint = build.error and "TAP TO RETRY" or build.paused and "TAP TO RESUME" or "TAP TO PAUSE"

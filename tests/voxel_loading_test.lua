@@ -223,11 +223,14 @@ Loading.frame()
 assert(not Loading.lingers(), "a stale cover re-armed its hold")
 
 prints, glyphs, logoDraw = {}, {}, nil
-local build = { current = "FR_ROUTE_1", done = 17, total = 50 }
+local build = { current = "FR_ROUTE_1", done = 17, total = 50, building = true }
 assert(Loading.draw(1920, 1080, ctx, false, build))
 assert(logoDraw and prints[1][1] == "ROUTE 1" and prints[2][1] == "ESC PAUSE")
 assert(prints[3][1] == "BUILDING VOXELS" and prints[4][1] == "34" and #glyphs == 1)
 assert(not Loading.active() and not Loading.lingers())
+prints, build.building = {}, false
+assert(Loading.draw(1920, 1080, ctx, false, build))
+assert(prints[3][1] == "LOADING VOXELS", "a finished cache still says it is building: " .. prints[3][1])
 prints = {}
 build.paused = true
 assert(Loading.draw(1920, 1080, ctx, false, build))

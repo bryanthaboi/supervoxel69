@@ -311,6 +311,15 @@ local function installMesh(cmd, key, def)
   submit(cmd, "mesh", key, def)
 end
 
+local function blockVariants(id, def, data, visit)
+  local doors = V.generation == 1
+    and require("src.world.FieldDefaults").fieldValue(data, "cardKeyDoors", "closedDoors")
+  local spec = { width = def.width, height = def.height, blocks = def.blocks, callbacks = def.callbacks,
+    bgEvents = def.bgEvents }
+  V.require("BlockVariants").each(spec, doors and doors[id], data.gen2Scripts, visit)
+  sheets(id, spec, visit)
+end
+
 local function buildGB(game, id)
   local data = game.data
   local def = (data.gen2Maps or data.maps)[id]
@@ -334,11 +343,7 @@ local function buildGB(game, id)
   end
   local base = def.blocks
   bake(base)
-  local doors = not gen2 and require("src.world.FieldDefaults").fieldValue(data, "cardKeyDoors", "closedDoors")
-  local spec = { width = def.width, height = def.height, blocks = base, callbacks = def.callbacks,
-    bgEvents = def.bgEvents }
-  V.require("BlockVariants").each(spec, doors and doors[id], data.gen2Scripts, bake)
-  sheets(id, spec, bake)
+  blockVariants(id, def, data, bake)
   def.blocks = base
 end
 
@@ -461,6 +466,48 @@ local function layoutCatalog(source, ids)
   return table.concat(parts)
 end
 
+local function blockCatalog(source, ids)
+  local data = source.data
+  local gen2 = V.generation == 2
+  local defs = gen2 and data.gen2Maps or data.maps
+  local tilesets = gen2 and data.gen2Tilesets or data.tilesets
+  local Map = require(gen2 and "src.world.gen2.Map" or "src.world.Map")
+  local Assets = require("src.render.Assets")
+  local Snapshot = V.require("GeometrySnapshot")
+  local canonical = Snapshot.canonical
+  local md5 = V.require("CacheIdentity").md5
+  local function sheet(path) return md5(Assets.imageData(path):getString()) end
+  local parts = { dependencies.catalog, require("src.core.Version").engine }
+  if gen2 then
+    local roofs = data.gen2Roofs or {}
+    parts[#parts + 1] = md5(canonical(roofs))
+    local names = {}
+    for roof in pairs(roofs.roofs or {}) do names[#names + 1] = roof end
+    table.sort(names)
+    for _, roof in ipairs(names) do
+      if roofs.roofs[roof].image then parts[#parts + 1] = sheet(roofs.roofs[roof].image) end
+    end
+  else
+    parts[#parts + 1] = md5(canonical(require("src.render.PaletteFX").TILE_ALIASES or {}))
+  end
+  local art = {}
+  for _, id in ipairs(ids) do
+    local def = defs[id]
+    local ts = assert(tilesets[def.tileset], id)
+    if not art[ts] then art[ts] = md5(canonical(Snapshot.copy(ts))) .. sheet(ts.image) end
+    local own = Snapshot.copy(def)
+    own.source, own.sram = nil, nil
+    local variants = {}
+    blockVariants(id, def, data, function(blocks, slot)
+      variants[#variants + 1] = (slot or "") .. table.concat(blocks, ",")
+    end)
+    parts[#parts + 1] = md5(canonical({ id, own, art[ts], variants,
+      Snapshot.derived(Map.new(def, ts)), Policy.masks(maps, id, V.generation) or {} }))
+    coroutine.yield()
+  end
+  return table.concat(parts)
+end
+
 local function install(game)
   full.current = "Checking files"
   if not Mesh.threaded() then error("geometry workers unavailable: " .. tostring(Pool.lastError() or "no threads")) end
@@ -484,9 +531,9 @@ local function install(game)
     if why == "pending" then coroutine.yield() end
   until why ~= "pending"
   local source, defs, catalog
-  if gba and dependencies and not targets then
+  if dependencies and not targets then
     source, defs = detached(game)
-    catalog = layoutCatalog(source, ids)
+    catalog = (gba and layoutCatalog or blockCatalog)(source, ids)
   end
   local manifest = assert(V.read("manifest.json"), "cannot read manifest.json")
   local main = assert(V.read("main.lua"), "cannot read main.lua")
@@ -504,7 +551,12 @@ local function install(game)
     revision = table.concat({ manifest, main, tree, tostring(profile), pool,
       gba and tostring(rev) or "" }, "|") })
   full.store.migrate(coroutine.yield)
-  if targets or (dependencies and not gba) or not full.store.restore(coroutine.yield) then
+  local restored = not targets and full.store.restore(function(seen, count)
+    full.done, full.total = seen, count
+    coroutine.yield()
+  end)
+  if not restored then
+    full.done, full.total, full.building = 0, #ids * (gba and 2 or 1), true
     if gba then
       V.gen3("Derive").resetCache()
       V.gen3("Windows").resetMasks()
@@ -579,7 +631,7 @@ function full.step(game)
     arriving = nil
     V.require("TerrainAtlas").invalidate()
     profile, pending, ram, seen, last = sig, {}, {}, {}, nil
-    full.ready, full.store, full.done = false, nil, 0
+    full.ready, full.store, full.done, full.building = false, nil, 0, false
     task = coroutine.create(install)
   end
   if full.ready then return false end

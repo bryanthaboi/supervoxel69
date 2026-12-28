@@ -122,6 +122,10 @@ for _, v in ipairs(variants) do
   local name, src, cap, doors = v[1], v[2], v[3], v[4]
   local vertex = preprocess(src, { VERTEX = true, GL_ES = true })
   local pixel = preprocess(src, { PIXEL = true, GL_ES = true })
+  local effect = assert(pixel:match("vec4 effect(%b().*)"), name .. ": has an effect")
+  local params, code = effect:match("^(%b())(.*)$")
+  check(params:find("vec2 tc", 1, true) and not code:find("%f[%w_]tc%f[^%w_]") and not code:find("%f[%w_]sc%f[^%w_]"),
+    name .. ": effect never reads its mediump coordinates")
   local inVertex = {}
   for _, u in ipairs(decls(vertex, "uniform")) do inVertex[u.name] = true end
   local active, both, declared = {}, {}, {}
@@ -149,6 +153,14 @@ for _, v in ipairs(variants) do
   check(not pixel:find("uniform[^;]*%[") and not pixel:find("struct", 1, true)
     and not pixel:find("for%s*%(") and not pixel:find("while%s*%("),
     name .. ": no uniform arrays, structs or loops")
+end
+
+do
+  local f = assert(io.open(root .. "lib/Water.lua"))
+  local code = assert(f:read("*a"):match("EFFECT_PREC vec2 sc%)%s*(%b{})"))
+  f:close()
+  check(not code:find("%f[%w_]tc%f[^%w_]") and not code:find("%f[%w_]sc%f[^%w_]"),
+    "water: effect never reads its mediump coordinates")
 end
 
 print(("%d/%d checks passed  (shader es uniforms)"):format(checks - failures, checks))

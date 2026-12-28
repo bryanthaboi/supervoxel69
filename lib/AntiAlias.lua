@@ -63,10 +63,11 @@ local function targetFor(slot, w, h)
 end
 
 local SHADER = [[
-  uniform vec2 tap;
-  uniform vec2 wide;
+  uniform LOVE_HIGHP_OR_MEDIUMP vec2 tap;
+  uniform LOVE_HIGHP_OR_MEDIUMP vec2 wide;
   uniform float sharp;
-  vec4 effect(vec4 color, Image tex, vec2 tc, vec2 sc) {
+  vec4 effect(vec4 color, Image tex, vec2 uv, vec2 sc) {
+    LOVE_HIGHP_OR_MEDIUMP vec2 tc = VaryingTexCoord.st;
     vec4 a = Texel(tex, tc + vec2(-tap.x, -tap.y));
     vec4 b = Texel(tex, tc + vec2( tap.x, -tap.y));
     vec4 c = Texel(tex, tc + vec2(-tap.x,  tap.y));

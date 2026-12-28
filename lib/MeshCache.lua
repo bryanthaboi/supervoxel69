@@ -327,9 +327,9 @@ local function fullRevision(dirs)
   for _, part in ipairs(parts) do
     local path, digest = part:match("^(.*)=(%x+)$")
     local lib = path:match("^lib/(%w+)%.lua$")
-    if path == "lib/Gen12Trees.lua" or path == "gen3/RoomFixtures.lua" then
+    if path == "lib/Gen12Trees.lua" or path == "gen3/RoomFixtures.lua" or path == "data/voxel_heights.lua" then
       scoped[path] = digest
-    elseif path ~= "data/voxel_heights.lua" and not (gba and gbOnly[lib]) then
+    elseif not (gba and gbOnly[lib]) then
       common[#common + 1] = part
     end
   end
@@ -344,6 +344,8 @@ local function fullRevision(dirs)
         s.indoor and deps.catalog, s.ladder, ((s.mapId or ""):gsub("^%u%u_", "")) }))
     end
   else
+    deps.catalog = assert(scoped["lib/Gen12Trees.lua"], "missing lib/Gen12Trees.lua")
+      .. assert(scoped["data/voxel_heights.lua"], "missing data/voxel_heights.lua")
     local heights = V.data("voxel_heights")
     local shared, frames, sheets = {}, {}, {}
     for key, value in pairs(heights) do
