@@ -49,11 +49,6 @@ function SettingsFeature.new(ctx)
         "it up. Moving it",
         "makes the mode",
         "CUSTOM." } },
-    { ctx.Water.setting,
-      { "Reflects the world",
-        "on water. SKY is",
-        "sun and moon only." },
-      when = function() return not ctx.Water.onAndroid() end },
     { ctx.AntiAlias.setting,
       { "Smooths 3D edges.",
         "2X and 4X cost",
@@ -77,9 +72,7 @@ function SettingsFeature.new(ctx)
       if row.id == "pipeline:supervoxel69" then rows[#rows + 1] = row end
     end
     for _, entry in ipairs(settings) do
-      if not entry.when or entry.when() then
-        rows[#rows + 1] = entry[1]:row()
-      end
+      rows[#rows + 1] = entry[1]:row()
     end
     local zoom = ctx.source and ctx.source.zoomRow and ctx.source.zoomRow()
     if zoom then rows[#rows + 1] = zoom end

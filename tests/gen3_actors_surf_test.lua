@@ -11,6 +11,7 @@ local function check(cond, msg)
 end
 
 local E3ds = { LEAN = 0.75 }
+for _, name in ipairs({ "capture", "draw", "invalidate" }) do E3ds[name] = function() end end
 function E3ds.rse() return false end
 local V = {}
 local libs = {
@@ -126,19 +127,6 @@ local top, bottom = surf and rowZ(surf, Actors.FOOT_Y - 32), surf and rowZ(surf,
 check(pushedFeet and top and bottom and pushedFeet - (top + bottom) / 2 == 8,
   "a rider pushed off a wall keeps the blob 8 px north of his feet")
 push = 0
-
-Actors.waveLift = 5
-surf, player = capture()
-local liftOk = surf ~= nil
-if surf then
-  for _, p in ipairs(verts(surf)) do
-    if math.abs(p[2] - (5 + Actors.DECAL_LIFT * 16)) > 1e-9 then liftOk = false end
-  end
-end
-check(liftOk, "over waving water the blob floats over the highest crest")
-local _, liftY = rowZ(player, Actors.FOOT_Y)
-check(liftY and math.abs(liftY - (5 + Actors.SURF_SEAT)) < 1e-9, "the rider stays seated on the lifted blob")
-Actors.waveLift = 0
 
 Player.flyRide = true
 surf, player = capture()

@@ -12,6 +12,9 @@ function V.gen3()
     rse = function()
       return false
     end,
+    capture = function() end,
+    draw = function() end,
+    invalidate = function() end,
   }
 end
 local function noop() end

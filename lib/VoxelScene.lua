@@ -12,7 +12,6 @@ local TileShape = V.require("TileShape")
 local TerrainAtlas = V.require("TerrainAtlas")
 local Voxel = V.require("VoxelState")
 local Sky = V.require("Sky")
-local Water = V.require("Water")
 local DayNight = V.require("DayNight")
 local MapAtmos = V.require("MapAtmos")
 local VoxAssets = V.require("VoxAssets")
@@ -915,7 +914,6 @@ local function drawCast(state)
   end
 end
 
-local waterCtx = {}
 local waterDraws = {}
 local waterCount = 0
 
@@ -948,50 +946,17 @@ end
 local waterModels = {}
 for i = 1, 16 do waterModels[i] = Mat4.identity() end
 
-local function runWater(profile)
-  if waterCount == 0 then return end
-  local plain = true
-  if Water.enabled() and Voxel3D.depthReadable() then
-    local level = Water.level()
-    local mirror, depth = Voxel3D.beginWater(level >= 2)
-    if depth then
-      local w, h = Voxel3D.size()
-      local ctx = waterCtx
-      ctx.reflect, ctx.depth = mirror or false, depth
-      ctx.vp, ctx.eye = Voxel3D.vp, Voxel3D.eye
-      ctx.w, ctx.h = w, h
-      ctx.cell, ctx.fov = Voxel3D.cell, Voxel3D.fovY
-      ctx.skyEdge, ctx.grid = Voxel3D.skyEdge, false
-      ctx.lookFlat, ctx.descent = Voxel3D.lookFlat, Voxel3D.descent
-      if Water.begin(ctx, profile) then
-        for i = 1, waterCount do
-          local d = waterDraws[i]
-          Voxel3D.veil, Voxel3D.ring = d.veil, d.ring
-          if d.n > 0 then
-            Water.drawRanges(d.ranges, d.n, d.mesh, d.atlas, d.model)
-          else
-            Water.draw(d.mesh, d.atlas, d.model)
-          end
-        end
-        Voxel3D.veil = 0
-        Water.finish()
-        plain = false
-      end
+local function runWater()
+  for i = 1, waterCount do
+    local d = waterDraws[i]
+    Voxel3D.veil, Voxel3D.ring = d.veil, d.ring
+    if d.n > 0 then
+      Voxel3D.drawRanges(d.ranges, d.n, d.mesh, d.atlas, d.model)
+    else
+      Voxel3D.draw(d.mesh, d.atlas, d.model)
     end
-    Voxel3D.endWater()
   end
-  if plain then
-    for i = 1, waterCount do
-      local d = waterDraws[i]
-      Voxel3D.veil, Voxel3D.ring = d.veil, d.ring
-      if d.n > 0 then
-        Voxel3D.drawRanges(d.ranges, d.n, d.mesh, d.atlas, d.model)
-      else
-        Voxel3D.draw(d.mesh, d.atlas, d.model)
-      end
-    end
-    Voxel3D.veil = 0
-  end
+  Voxel3D.veil = 0
 end
 
 local function decalPass()
@@ -1138,7 +1103,7 @@ local function drawScene(state)
                  cur.nbVeil[i])
     end
   end
-  runWater(Water.profileFor(state.map.tileset and state.map.tileset.id))
+  runWater()
   Voxel3D.ring = false
 
   Voxel3D.glass(false)

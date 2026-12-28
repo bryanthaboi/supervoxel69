@@ -28,7 +28,7 @@ local function blocks(path)
   return out
 end
 
-for _, path in ipairs({ "lib/Voxel3D.lua", "lib/Water.lua" }) do
+for _, path in ipairs({ "lib/Voxel3D.lua" }) do
   local found = blocks(path)
   check(#found > 0, path .. ": has a two-stage shader")
   for i, body in ipairs(found) do
@@ -153,14 +153,6 @@ for _, v in ipairs(variants) do
   check(not pixel:find("uniform[^;]*%[") and not pixel:find("struct", 1, true)
     and not pixel:find("for%s*%(") and not pixel:find("while%s*%("),
     name .. ": no uniform arrays, structs or loops")
-end
-
-do
-  local f = assert(io.open(root .. "lib/Water.lua"))
-  local code = assert(f:read("*a"):match("EFFECT_PREC vec2 sc%)%s*(%b{})"))
-  f:close()
-  check(not code:find("%f[%w_]tc%f[^%w_]") and not code:find("%f[%w_]sc%f[^%w_]"),
-    "water: effect never reads its mediump coordinates")
 end
 
 print(("%d/%d checks passed  (shader es uniforms)"):format(checks - failures, checks))

@@ -11,7 +11,7 @@ return {
     },
     added = {
       "VOXEL quality modes (HIGH / MEDIUM / LOW / POTATO / CUSTOM) under OPTIONS > VOXEL SETTINGS, LOW on phones and HIGH on computers to start",
-      "RENDER SCALE, WATER, AA and ZOOM rows",
+      "RENDER SCALE, AA and ZOOM rows",
       "terrain meshes build in the background and are cached without any player chore",
       "a loading cover for cold terrain builds so the flat map never flashes first",
       "a hand-authored tile shape profile (data/voxel_heights.lua)",

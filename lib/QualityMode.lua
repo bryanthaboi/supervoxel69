@@ -1,7 +1,6 @@
 local V = ...
 
 local ModSetting = V.require("ModSetting")
-local Water = V.require("Water")
 local RuntimeHooks = V.require("RuntimeHooks")
 
 local QualityMode = {}
@@ -16,10 +15,10 @@ QualityMode.renderSetting = ModSetting.new(
 QualityMode.CUSTOM_LEVEL = 5
 
 QualityMode.PRESETS = {
-  [1] = { render = 100, water = "full", border = 24, trees = "full" },
-  [2] = { render = 75, water = "sky", border = 20, trees = "half" },
-  [3] = { render = 50, water = "off", border = 12, trees = "stack" },
-  [4] = { render = 33, water = "off", border = 8, trees = "stack" },
+  [1] = { render = 100, border = 24, trees = "full" },
+  [2] = { render = 75, border = 20, trees = "half" },
+  [3] = { render = 50, border = 12, trees = "stack" },
+  [4] = { render = 33, border = 8, trees = "stack" },
 }
 
 local function applyBorder(level)
@@ -44,7 +43,6 @@ function QualityMode.applyMode(level, game)
   local p = QualityMode.PRESETS[level]
   if not p then return end
   QualityMode.renderSetting:setValue(p.render, game, true)
-  Water.setting:setValue(p.water, game, true)
   writeOptions(game)
 end
 
@@ -61,7 +59,6 @@ function QualityMode.matches(level)
   local p = QualityMode.PRESETS[level]
   if not p then return true end
   return valueMatches(QualityMode.renderSetting, p.render)
-     and valueMatches(Water.setting, p.water)
 end
 
 local lastLevel

@@ -34,7 +34,7 @@ local function load3d()
     StackGuard = dofile(ROOT .. "/lib/StackGuard.lua"),
     VoxelState = { angle = 0.6, FOCAL = 1 },
     PixelCanvas = { new = function() return true, canvas() end },
-    Water = { enabled = noop }, GlassMask = { blank = noop }, Sky = {}, DayNight = {},
+    GlassMask = { blank = noop }, Sky = {}, DayNight = {},
   }
   local V = { generation = 1 }
   function V.require(name) return libs[name] or {} end

@@ -300,8 +300,6 @@ local function animFrame()
   return 0
 end
 
-TerrainAtlas._animFrame = animFrame
-
 function TerrainAtlas.setClock(frame)
   clockOverride = frame
 end
@@ -531,8 +529,6 @@ function TerrainAtlas.bind(info, map, colors, bundle)
   else
     binding.lookup:replacePixels(pixels)
   end
-  local gbc = V.generation == 2 and require("src.render.GbcPalette")
-  binding.water = gbc and gbc.mode == "gbc" and not gbc.customRamp
   info.border = nil
   return binding
 end

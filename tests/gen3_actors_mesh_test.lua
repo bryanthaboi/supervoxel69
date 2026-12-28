@@ -62,6 +62,7 @@ function V.require(name)
   return {}
 end
 local E3ds = { LEAN = 0.75 }
+for _, name in ipairs({ "capture", "draw", "invalidate" }) do E3ds[name] = function() end end
 function E3ds.rse() return false end
 function V.gen3() return E3ds end
 

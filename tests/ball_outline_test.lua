@@ -25,7 +25,7 @@ local libs = {
   StackGuard = dofile(root .. "/lib/StackGuard.lua"),
   VoxelState = { angle = 0.6, FOCAL = 1 },
   PixelCanvas = { new = function() return true, canvas() end },
-  Water = { enabled = noop }, GlassMask = { blank = noop }, Sky = {}, DayNight = {},
+  GlassMask = { blank = noop }, Sky = {}, DayNight = {},
 }
 local V = { require = function(name) return assert(libs[name]) end }
 local view = assert(loadfile(root .. "/lib/Voxel3D.lua"))(V)

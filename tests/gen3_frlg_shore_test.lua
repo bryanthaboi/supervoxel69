@@ -111,48 +111,6 @@ allWater(brinkFix, 24, { { 16, 12 }, { 17, 13 }, { 18, 13 }, { 19, 14 }, { 20, 1
   "Cape Brink NE diagonal shore is water")
 check(brinkFix.role[13 * 24 + 6] == nil and brinkFix.role[13 * 24 + 16] == nil, "Cape Brink plateau row 13 keeps its derived roles")
 
-do
-  local stubs = {
-    ModSetting = { new = function() return { get = function() return "full" end } end },
-    Sky = { MOON_CRATERS = {}, CRATER_FRAC = 0 },
-    Mat4 = { identity = function() return {} end },
-    DayNight = {},
-    TerrainAtlas = { _animFrame = function() return 0 end },
-  }
-  local sent = {}
-  local function rec(kind)
-    return function(_, name, ...) sent[name] = { kind, ... } end
-  end
-  stubs.Voxel3D = {
-    U = { mat = rec("mat"), v3 = rec("v3"), vec3 = rec("vec3"), vec2 = rec("vec2"), num = rec("num"),
-      tex = rec("tex"), vec4 = rec("vec4") },
-    FACE_SHADE = { 1, 1, 1, 1, 1, 1 }, edgeColor = { 0, 0, 0, 0 },
-  }
-  local WV = { require = function(name) return stubs[name] or {} end }
-  local Water = assert(loadfile(ROOT .. "/lib/Water.lua"))(WV)
-  check(Water._source(false, false, false):find("if (rayFloor > 0.5 && dir.y <= 0.0) return miss;", 1, true) ~= nil,
-    "water rays below the horizon miss when rayFloor is on")
-  local savedLove = love
-  love = { graphics = { setShader = function() end, setColor = function() end } }
-  Water._androidOverride = false
-  Water.shader = function() return {} end
-  Water.sendSky = function() end
-  Water.begin({ depth = {}, reflect = {} }, nil)
-  local off = sent.rayFloor and sent.rayFloor[2]
-  sent = {}
-  Water.begin({ depth = {}, reflect = {}, rayFloor = true }, nil)
-  local on = sent.rayFloor and sent.rayFloor[2]
-  local live = sent.rays and sent.rays[2]
-  sent = {}
-  Water.begin({ depth = {}, reflect = {}, rayFloor = true, still = true }, nil)
-  local still = sent.rays and sent.rays[2]
-  local calm = sent.waveHeight and sent.waveHeight[2]
-  love = savedLove
-  check(calm == 0, "still water sends no wave relief, so the pool art has no stepped contour lines")
-  check(off == 0 and on == 1, "rayFloor is sent only when the water ctx asks for it")
-  check(live == 1 and still == 0 and sent.reflectTex == nil, "still water (FRLG indoor pools) casts no reflection rays")
-end
-
 local one = fixes("ONE_ISLAND", 24, 20)
 local east = {}
 for y = 14, 19 do

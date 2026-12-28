@@ -424,13 +424,13 @@ local viewPlanes = {}
 
 local DEPTH_FORMATS = { "depth24", "depth24stencil8", "depth32f", "depth16" }
 
-local function newDepth(w, h, readable)
+local function newDepth(w, h)
   if not (love.graphics and love.graphics.newCanvas) then return nil end
   local c = nil
   depthFailures = {}
   for _, format in ipairs(DEPTH_FORMATS) do
     local ok, made = pcall(love.graphics.newCanvas, w, h,
-                           { format = format, readable = readable, dpiscale = 1 })
+                           { format = format, readable = false, dpiscale = 1 })
     if ok and made then
       c = made
       render.depth = format
@@ -444,11 +444,6 @@ local function newDepth(w, h, readable)
   if not c then
     render.depth = "implicit"
     return nil
-  end
-  if readable then
-    pcall(c.setFilter, c, "nearest", "nearest")
-    pcall(c.setWrap, c, "clamp", "clamp")
-    pcall(c.setDepthSampleMode, c)
   end
   return c
 end
@@ -640,22 +635,6 @@ Voxel3D.camera = nil
 
 Voxel3D.skyRayLive = nil
 
-Voxel3D.lookFlat = { 0, 0, -1 }
-Voxel3D.descent = 0
-
-local function setLook(eye, focus)
-  local dx = focus[1] - eye[1]
-  local dy = focus[2] - eye[2]
-  local dz = focus[3] - eye[3]
-  local len = math.sqrt(dx * dx + dy * dy + dz * dz)
-  if len < 1e-6 then return end
-  Voxel3D.descent = math.max(0, math.min(1, -dy / len))
-  local flat = math.sqrt(dx * dx + dz * dz)
-  if flat < 1e-6 then return end
-  local lf = Voxel3D.lookFlat
-  lf[1], lf[2], lf[3] = dx / flat, 0, dz / flat
-end
-
 local skyRay = { base = { 0, 0, 0 }, du = { 0, 0, 0 }, dv = { 0, 0, 0 } }
 local camEye, camFocus = { 0, 0, 0 }, { 0, 0, 0 }
 local camUp = { 0, 1, 0 }
@@ -667,7 +646,6 @@ function Voxel3D.viewProjection(cx, cy, vw, vh)
     local eye, focus = cam.eye, cam.focus
     Voxel3D.eye = eye
     Voxel3D.focus = focus
-    setLook(eye, focus)
     if cam.view and cam.proj then
       Voxel3D.fovY = cam.fov
       Voxel3D.skyRayLive = cam.skyRay
@@ -725,7 +703,6 @@ function Voxel3D.viewProjection(cx, cy, vw, vh)
   eye[1], eye[2], eye[3] = cx, fy + dist * math.cos(a), cy + dist * math.sin(a)
   Voxel3D.eye = eye
   Voxel3D.focus = focus
-  setLook(eye, focus)
   camUp[1], camUp[2], camUp[3] = 0, math.sin(a), -math.cos(a)
 
   local proj = Mat4.perspectiveInPlace(mainCamProj, fov, vw / vh,
@@ -945,7 +922,6 @@ function Voxel3D.beginScene(w, h, cx, cy, vw, vh, sky, slot)
   end
   local name = slot or "world"
   local slotHeld = slots[name]
-  local readable = V.require("Water").enabled()
   if not (slotHeld and slotHeld.w == w and slotHeld.h == h) then
     local ok, c, err = PixelCanvas.new(w, h)
     if not ok then
@@ -954,14 +930,8 @@ function Voxel3D.beginScene(w, h, cx, cy, vw, vh, sky, slot)
     end
     c:setFilter("nearest", "nearest")
     if slotHeld then releaseSlot(slotHeld) end
-    slotHeld = { canvas = c, w = w, h = h, depth = newDepth(w, h, readable),
-                 readable = readable }
+    slotHeld = { canvas = c, w = w, h = h, depth = newDepth(w, h) }
     slots[name] = slotHeld
-  elseif slotHeld.readable ~= readable then
-    if slotHeld.depth and slotHeld.depth.release then
-      pcall(slotHeld.depth.release, slotHeld.depth)
-    end
-    slotHeld.depth, slotHeld.target, slotHeld.readable = newDepth(w, h, readable), nil, readable
   end
   held = slotHeld
   canvas, canvasW, canvasH = held.canvas, w, h
@@ -988,7 +958,6 @@ function Voxel3D.beginScene(w, h, cx, cy, vw, vh, sky, slot)
   Voxel3D.cell = w / math.max(1, vw or w)
   local ray = Voxel3D.skyRayLive
   local hy = Voxel3D.horizonY(h)
-  Voxel3D.skyEdge = (sky and sky.bands) and Sky.region(h, hy) or nil
   if sky then
     local ec = Voxel3D.edgeColor
     local edged = ec[4] > 0
@@ -1057,46 +1026,6 @@ local function mirrorCanvas()
   pcall(c.setWrap, c, "clamp", "clamp")
   held.mirror = c
   return c
-end
-
-function Voxel3D.beginWater(mirrored)
-  if not (active and canvas and held and held.depth) then return nil end
-  love.graphics.setShader()
-  if not mirrored then
-    love.graphics.setDepthMode()
-    if not pcall(love.graphics.setCanvas, canvas) then
-      pcall(love.graphics.setCanvas, depthTarget())
-      return nil
-    end
-    return false, held.depth
-  end
-  if not mirrorCanvas() then return nil end
-  if not pcall(love.graphics.setCanvas, held.mirror) then
-    pcall(love.graphics.setCanvas, depthTarget())
-    return nil
-  end
-  love.graphics.setDepthMode()
-  love.graphics.setBlendMode("replace", "premultiplied")
-  love.graphics.setColor(1, 1, 1, 1)
-  love.graphics.draw(canvas)
-  love.graphics.setBlendMode("alpha")
-  if not pcall(love.graphics.setCanvas, canvas) then
-    pcall(love.graphics.setCanvas, depthTarget())
-    return nil
-  end
-  return held.mirror, held.depth
-end
-
-function Voxel3D.endWater()
-  if not active then return end
-  pcall(love.graphics.setCanvas, depthTarget())
-  pcall(love.graphics.setDepthMode, "lequal", true)
-  love.graphics.setColor(1, 1, 1, 1)
-  if activeShader then love.graphics.setShader(activeShader) end
-end
-
-function Voxel3D.depthReadable()
-  return (active and held and held.depth and held.readable) and true or false
 end
 
 function Voxel3D.glass(on)
@@ -1449,7 +1378,6 @@ function Voxel3D.invalidate()
   if bandMesh and bandMesh.release then pcall(bandMesh.release, bandMesh) end
   bandMesh = nil
   Sky.invalidate()
-  V.require("Water").invalidate()
   GlassMask.invalidate()
 end
 

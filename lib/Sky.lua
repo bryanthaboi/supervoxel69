@@ -163,14 +163,6 @@ end
 
 Sky._rampFor = rampFor
 
-function Sky.ramp()
-  local bands = Sky.bands()
-  if not (bands and bands[1]) then return nil end
-  local img = rampFor(bands)
-  if not img then return nil end
-  return img, #bands, bands
-end
-
 Sky.GLOW_REACH = 0.55
 
 local shader = nil

@@ -339,12 +339,41 @@ local function decals(M, m)
   return set
 end
 
+local RUGS = {
+  building__brendans_mays_house = {
+    [0x2A1] = { 0x219, 0x21A, 0x21B, 0x21C, 0x221, 0x222, 0x223, 0x224 },
+    [0x2A4] = { 0x2B9, 0x2BA, 0x2C0, 0x2C1, 0x2C2, 0x2C3 },
+    [0x22E] = { 0x248, 0x249, 0x24A },
+    [0x2B8] = { 0x2B1, 0x2B2, 0x2B3 },
+  },
+}
+local rugOf = {}
+for pair, rugs in pairs(RUGS) do
+  rugOf[pair] = {}
+  for rug, mids in pairs(rugs) do
+    for _, mid in ipairs(mids) do rugOf[pair][mid] = rug end
+  end
+end
+
+local RUG_EDGES = { [0x22E] = true, [0x2B8] = true }
+local function onRugEdge(snap, p)
+  local rugs = rugOf[snap.pair]
+  if not rugs then return false end
+  local y = p.y + p.model.h - 1
+  for x = p.x, p.x + p.model.w - 1 do
+    if RUG_EDGES[rugs[midOf(snap, x, y)]] then return true end
+  end
+  return false
+end
+
 -- 3ds_port/src/voxel/voxel_building.c:1477
 local function groundOf(M, snap, x, y, hit)
   local p, k = hit[1], hit[2]
   local m = p.model
   local h, q = byte(M.blob, m.heights + k + 1), byte(M.blob, m.quarters + k + 1)
   local own = midOf(snap, x, y)
+  local rugs = rugOf[snap.pair]
+  if rugs and rugs[own] then return rugs[own] end
   local variant = own and q ~= 0 and M.variants[own * 16 + q]
   if snap.rse == true and h ~= 0 and p.ground ~= Models.OWN_GROUND then return p.ground end
   if own and snap.indoor and snap.rse ~= true and h == 0 and q == 0 and x > 0
@@ -703,10 +732,12 @@ function Models.bind(B, snap, extraOf)
         if snap.key == "d16604fb40b1dbe07daaff90ee994d25" and p.x == 27 and p.y == 3 then
           V.gen3("ShipDeck").stern(B, p, pw, ph)
         end
-        p.patch.wx, p.patch.wz = p.x, p.y
-        B.sink = B.patchSink or sink
-        emitMesh(p.patch, 0, 0, nil, 0, 0)
-        B.sink = sink
+        if not onRugEdge(snap, p) then
+          p.patch.wx, p.patch.wz = p.x, p.y
+          B.sink = B.patchSink or sink
+          emitMesh(p.patch, 0, 0, nil, 0, 0)
+          B.sink = sink
+        end
       end
     end
     B.lift, B.shift = 0, 0

@@ -298,6 +298,7 @@ local G3 = {
 local V3 = { generation = 3 }
 function V3.require(name) return G3[name] or {} end
 local Snap = { rse = function() return false end }
+for _, name in ipairs({ "capture", "draw", "invalidate" }) do Snap[name] = function() end end
 function V3.gen3() return Snap end
 local Actors = assert(loadfile(GEN3_ACTORS))(V3)
 

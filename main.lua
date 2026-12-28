@@ -59,7 +59,6 @@ local Voxel = V.require("VoxelState")
 local Voxel3D = V.require("Voxel3D")
 local ChunkMesher = V.require("ChunkMesher")
 local DayNight = V.require("DayNight")
-local Water = V.require("Water")
 local AntiAlias = V.require("AntiAlias")
 local QualityMode = V.require("QualityMode")
 local Upscale = V.require("Upscale")
@@ -101,7 +100,6 @@ end
 local Settings = SettingsFeature.new({
   mod = mod,
   QualityMode = QualityMode,
-  Water = Water,
   AntiAlias = AntiAlias,
   source = Source,
 })

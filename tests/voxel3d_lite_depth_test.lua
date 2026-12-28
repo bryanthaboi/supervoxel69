@@ -65,7 +65,6 @@ function g.setShader() end
 function g.setColor() end
 love = { graphics = g }
 
-local waterOn = false
 local Mat4 = assert(loadfile(ROOT .. "/lib/Mat4.lua"))()
 local stubs = {
   Mat4 = Mat4,
@@ -79,7 +78,6 @@ local stubs = {
       return true, g.newCanvas(w, h)
     end,
   },
-  Water = { enabled = function() return waterOn end, invalidate = function() end },
 }
 local V = { require = function(name)
   local m = stubs[name]
@@ -99,32 +97,20 @@ local function lastDepth()
   end
 end
 
-waterOn = false
-check(Voxel3D.beginScene(64, 48, 0, 0, 64, 48, nil), "scene begins with water off")
+check(Voxel3D.beginScene(64, 48, 0, 0, 64, 48, nil), "scene begins")
 local d1 = lastDepth()
-check(d1 and d1.opts.readable ~= true, "with water off the depth target is not readable")
-check(not Voxel3D.depthReadable(), "depthReadable reports false with water off")
+check(d1 and d1.opts.readable ~= true, "the depth target is not readable")
+check(bound and bound.depthstencil == d1, "the scene binds its depth target")
+check(colorMade == 1, "one colour canvas is made")
 Voxel3D.endScene()
 
-waterOn = true
 local before = #canvases
-check(Voxel3D.beginScene(64, 48, 0, 0, 64, 48, nil), "scene begins with water on")
-local d2 = lastDepth()
-check(d2 ~= d1 and d2.opts.readable == true, "turning water on remakes the depth target readable")
-check(d1.released == true, "the old depth target is released")
-check(colorMade == 1, "the colour canvas is kept across the depth swap")
-check(#canvases == before + 1, "only the depth target is remade")
-check(Voxel3D.depthReadable(), "depthReadable reports true with water on")
-check(bound and bound.depthstencil == d2, "the scene binds the new depth target")
-Voxel3D.endScene()
-
-before = #canvases
-check(Voxel3D.beginScene(64, 48, 0, 0, 64, 48, nil), "scene begins again with water on")
-check(#canvases == before, "an unchanged setting allocates nothing")
+check(Voxel3D.beginScene(64, 48, 0, 0, 64, 48, nil), "scene begins again")
+check(#canvases == before, "a second frame allocates nothing")
 Voxel3D.endScene()
 
 Voxel3D.lite = true
-check(Voxel3D.beginScene(64, 48, 0, 0, 64, 48, nil), "a lite scene begins with readable depth")
+check(Voxel3D.beginScene(64, 48, 0, 0, 64, 48, nil), "a lite scene begins")
 Voxel3D.endScene()
 Voxel3D.lite = false
 

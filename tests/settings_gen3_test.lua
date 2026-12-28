@@ -46,7 +46,6 @@ local function load(generation)
   local feature = SettingsFeature.new({
     mod = mod,
     QualityMode = { renderSetting = setting("renderScale", { "100%", "75%" }) },
-    Water = { setting = setting("water", { "FULL", "SKY" }), onAndroid = function() return false end },
     AntiAlias = { setting = setting("aa", { "OFF", "2X" }) },
     source = { zoomRow = function() return nil end },
   })
@@ -79,14 +78,14 @@ for _, shape in ipairs({ "frlg", "rse", "rs" }) do
 
   local ids = {}
   for _, r in ipairs(pages[2].rows) do ids[#ids + 1] = r.id end
-  assert(table.concat(ids, ",") == "pipeline:supervoxel69,supervoxel69:renderScale,supervoxel69:water,supervoxel69:aa",
+  assert(table.concat(ids, ",") == "pipeline:supervoxel69,supervoxel69:renderScale,supervoxel69:aa",
     shape .. ": rows " .. table.concat(ids, ","))
   local c = { game = game, options = game.options }
-  local aa = pages[2].rows[4]
-  pages[2].index = 4
+  local aa = pages[2].rows[3]
+  pages[2].index = 3
   assert(aa.value(c) == "OFF")
-  assert(aa.step(c, 1) == true and pages[2].rows[4].value(c) == "2X", shape .. ": step reaches the row with the game")
-  assert(pages[2].index == 4, shape .. ": refresh keeps the cursor")
+  assert(aa.step(c, 1) == true and pages[2].rows[3].value(c) == "2X", shape .. ": step reaches the row with the game")
+  assert(pages[2].index == 3, shape .. ": refresh keeps the cursor")
   aa.step(c, -1)
 
   table.remove(pages)

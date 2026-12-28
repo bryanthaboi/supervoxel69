@@ -51,7 +51,6 @@ local stubs = {
   DayNight = { body = function() return nil end },
   GlassMask = { blank = function() return nil end, invalidate = function() end },
   PixelCanvas = { new = function(w, h) return true, g.newCanvas(w, h) end },
-  Water = { enabled = function() return false end, invalidate = function() end },
   QualityMode = { renderSetting = { get = function() return 50 end } },
   AntiAlias = { samples = function() return 0 end },
 }

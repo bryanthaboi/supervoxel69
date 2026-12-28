@@ -11,6 +11,7 @@ local function check(cond, msg)
 end
 
 local E3ds = { LEAN = 0.75 }
+for _, name in ipairs({ "capture", "draw", "invalidate" }) do E3ds[name] = function() end end
 function E3ds.rse() return false end
 local gen3 = { E3ds = E3ds, Trees = { table = function() return nil end }, Snapshot = { rse = function() return false end } }
 local V = {}
@@ -116,7 +117,6 @@ local function onCellFoot(d)
   return d and d.x % Actors.SLOT_W == Actors.FOOT_X - 8 and d.y % Actors.SLOT_H == Actors.FOOT_Y - 16
 end
 
-Actors.waveLift = 5
 local list, n = capture()
 local kinds = {}
 for i = 1, n do kinds[list[i].kind or "card"] = (kinds[list[i].kind or "card"] or 0) + 1 end
@@ -159,7 +159,7 @@ local zSouth, ySouth = nil, nil
 if rippleRec then zSouth, ySouth = rowAt(rippleRec, Actors.FOOT_Y) end
 local zNorth = rippleRec and rowAt(rippleRec, Actors.FOOT_Y - 16)
 check(zSouth == ripple.cy * 16 + 16 and zNorth == ripple.cy * 16, "a ripple decal covers its own cell")
-check(ySouth and math.abs(ySouth - (5 + Actors.DECAL_LIFT * 16)) < 1e-9, "a ripple on waving water floats over the crests")
+check(ySouth and math.abs(ySouth - Actors.DECAL_LIFT * 16) < 1e-9, "a ripple lies on the water")
 local yTrack = nil
 if trackRec then yTrack = select(2, rowAt(trackRec, Actors.FOOT_Y)) end
 check(yTrack and math.abs(yTrack - Actors.DECAL_LIFT * 16) < 1e-9, "footprints on dry ground sit on the ground")
@@ -179,7 +179,6 @@ check(bikeD and onCellFoot(bikeD), "a bike tire track is a ground decal on its c
 check(front and playerSlot and slotOf(front) == playerSlot,
   "a front effect at an actor's feet draws into that actor's card, over it")
 rseOn = false
-Actors.waveLift = 0
 
 FE._anims, arrow._state.visible = {}, false
 list, n = capture()

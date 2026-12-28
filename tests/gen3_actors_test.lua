@@ -32,6 +32,7 @@ end
 function Trees.tierOf() return tier end
 
 local E3ds = { LEAN = 0.75 }
+for _, name in ipairs({ "capture", "draw", "invalidate" }) do E3ds[name] = function() end end
 function E3ds.cell(P, x, y) return P.slope(x, y) and { 0, 1 } or { 0, 0 } end
 function E3ds.isSlope(g) return g ~= nil and g[1] ~= g[2] end
 function E3ds.liftAt(P, fx, fz, base) return base + P.lift(fx, fz) end

@@ -116,7 +116,6 @@ end
 Actors.SURF_SEAT = 0.04 * 16
 -- 3ds_port/src/voxel/voxel_entities.c:3502
 Actors.SURF_NORTH = 8
-Actors.waveLift = 0
 
 local function captureSurf()
   local FE = Actors.module("src.core.game3.field_effects")
@@ -129,7 +128,7 @@ local function captureSurf()
   local idx = claim(fx, fy)
   if not idx then return end
   local r = list[idx]
-  r.surf, r.elevation, r.rise = true, P.elevation, Actors.waveLift + (bob < 0 and -bob or 0)
+  r.surf, r.elevation, r.rise = true, P.elevation, bob < 0 and -bob or 0
   r.sx, r.sz = bx + 16, by - bob + 16
   local Bob = Actors.module("src.core.game3.surf_bob")
   local step = FE._surfBob and Bob and Bob.animCmdIndex and Bob.animCmdIndex(FE._surfBob) or 0
@@ -162,6 +161,7 @@ local function captureDecal(kind, wx, wy, w, h, draw, a, b, c)
   love.graphics.translate(sx - fx, sy - fy)
   draw(a, b, c)
   love.graphics.pop()
+  return r
 end
 
 local function standing(wx, wy, draw, a, b, c)
@@ -265,6 +265,7 @@ local FieldView, Tilt = nil, nil
 
 local function drawActors(game, vw, vh)
   captureSurf()
+  V.gen3("Reflections").capture(game, captureDecal, camX, camY, vw, vh)
   captureGround()
   FieldView.draw(game, vw, vh, OPTS)
   captureFront()
@@ -404,7 +405,7 @@ local function identify()
       r.kind, r.elevation, r.sx, r.sz, r.pw, r.ph = w[1], w[4], w.sx, w.sz, w.pw, w.ph
       if w[1] == "player" then
         -- 3ds_port/src/voxel/voxel_entities.c:3320
-        r.rise, r.dz = (Player.surfing and Actors.waveLift + Actors.SURF_SEAT or 0) - yOff, -yOff
+        r.rise, r.dz = (Player.surfing and Actors.SURF_SEAT or 0) - yOff, -yOff
       end
     end
   end
@@ -659,15 +660,6 @@ function Actors.grassLay(snap, x, y)
   return 0
 end
 
-function Actors.waterAt(snapAt, wx, wz)
-  local snap, x, y = nil, nil, nil
-  if snapAt then snap, x, y = snapAt(wx, wz) end
-  if not (snap and snap.water and snap.mids and x and y) then return false end
-  local R = snap.R or 0
-  local m = snap.mids[(y + R) * snap.w + x + R]
-  return m ~= nil and m >= 0 and snap.water[m % 1024] and true or false
-end
-
 local floorMemo = {}
 local function placeShown(Models, snap, p)
   if snap.modelSkip and snap.modelSkip[p.index] then return false end
@@ -763,7 +755,7 @@ function Actors.place(placeAt, snapAt)
       r.gz = (r.gz or 0) - Actors.SURF_NORTH
     elseif r.kind == "decal" then
       r.lay, r.cy = 0, (r.wz - 16) / 16
-      r.rise = (Actors.waterAt(snapAt, r.sx, r.sz) and Actors.waveLift or 0) + Actors.modelFloor(snapAt, r.sx, r.sz)
+      r.rise = Actors.modelFloor(snapAt, r.sx, r.sz)
     elseif r.kind == "player" then
       local Player = Actors.module("src.core.game3.player")
       if Player and Player.flyRide then r.lay = false end
@@ -881,7 +873,7 @@ function Actors.build()
   for i = 1, count do
     local r = list[i]
     local c = r.card
-    if modelled(r) then
+    if modelled(r) or r.kind == "reflection" then
       r.q0, r.qn, r.rps, r.rtop = q, 0, 4, 0
     elseif c then
       cards = cards + 1
@@ -1018,6 +1010,7 @@ function Actors.draw(pull)
   end
   local m, n = Actors.build()
   if not m then return 0 end
+  V.gen3("Reflections").draw(list, count, slotPoint, sheet, pull or 0)
   if quads > 0 and cards > 0 then
     drawWithCards(m, pull)
   elseif quads > 0 then
@@ -1091,6 +1084,7 @@ function Actors.blobs()
 end
 
 function Actors.invalidate()
+  V.gen3("Reflections").invalidate()
   vessels, vesselCount = {}, 0
   if sheet and sheet.release then pcall(sheet.release, sheet) end
   if mesh and mesh.release then pcall(mesh.release, mesh) end

@@ -8,7 +8,6 @@ local MeshPrefetchPolicy = V.require("MeshPrefetchPolicy")
 local GeometryStream = V.require("GeometryStream")
 local Voxel = V.require("VoxelState")
 local VoxelScene = V.require("VoxelScene")
-local Water = V.require("Water")
 local DayNight = V.require("DayNight")
 local WorkerPool = V.require("WorkerPool")
 local Mesher = V.gen3("Mesher")
@@ -901,7 +900,7 @@ local function texFor(kind, d)
   return tree or nil
 end
 
-local waterCtx, waterDraws, waterCount = {}, {}, 0
+local waterDraws, waterCount = {}, 0
 
 local function queueWater(pages, tex, d, ring)
   if not (pages and tex) then return end
@@ -924,45 +923,13 @@ local function queueWater(pages, tex, d, ring)
 end
 
 local function runWater()
-  if waterCount == 0 then return end
-  local plain = true
-  if Water.enabled() and Voxel3D.depthReadable() then
-    local mirror, depth = Voxel3D.beginWater(Water.level() >= 2)
-    if depth then
-      local w, h = Voxel3D.size()
-      local ctx = waterCtx
-      ctx.reflect, ctx.depth = mirror or false, depth
-      ctx.vp, ctx.eye = Voxel3D.vp, Voxel3D.eye
-      ctx.w, ctx.h = w, h
-      ctx.cell, ctx.fov = Voxel3D.cell, Voxel3D.fovY
-      ctx.skyEdge, ctx.grid = Voxel3D.skyEdge, false
-      ctx.lookFlat, ctx.descent = Voxel3D.lookFlat, Voxel3D.descent
-      ctx.rayFloor = not Snapshot.rse()
-      if Water.begin(ctx, nil) then
-        for i = 1, waterCount do
-          local wd = waterDraws[i]
-          Voxel3D.ring = wd.ring
-          if wd.n > 0 then
-            Water.drawRanges(wd.ranges, wd.n, wd.mesh, wd.tex, wd.model)
-          else
-            Water.draw(wd.mesh, wd.tex, wd.model)
-          end
-        end
-        Water.finish()
-        plain = false
-      end
-    end
-    Voxel3D.endWater()
-  end
-  if plain then
-    for i = 1, waterCount do
-      local wd = waterDraws[i]
-      Voxel3D.ring = wd.ring
-      if wd.n > 0 then
-        Voxel3D.drawRanges(wd.ranges, wd.n, wd.mesh, wd.tex, wd.model)
-      else
-        Voxel3D.draw(wd.mesh, wd.tex, wd.model)
-      end
+  for i = 1, waterCount do
+    local wd = waterDraws[i]
+    Voxel3D.ring = wd.ring
+    if wd.n > 0 then
+      Voxel3D.drawRanges(wd.ranges, wd.n, wd.mesh, wd.tex, wd.model)
+    else
+      Voxel3D.draw(wd.mesh, wd.tex, wd.model)
     end
   end
 end
@@ -1155,7 +1122,6 @@ function Scene.render(state, w, h, vw, vh)
   stats.drawCalls, stats.vertices = 0, 0
 
   local outdoor = b.outdoor
-  waterCtx.still = b.indoor and not Snapshot.rse()
   Voxel3D.BLOB_ALPHA = DayNight.blobAlpha(outdoor)
   Voxel3D.tint = DayNight.tint(outdoor)
   Voxel3D.glassMask, Voxel3D.glassNight = nil, 0
@@ -1163,7 +1129,6 @@ function Scene.render(state, w, h, vw, vh)
   Voxel3D.fog = nil
   setEdge(b, state.camX + vw / 2, state.camY + vh / 2, vw, vh)
 
-  Actors.waveLift = Water.enabled() and not waterCtx.still and Water.WAVE_HEIGHT or 0
   Actors.capture(state.game, vw, vh, state.camX, state.camY)
   Actors.place(Scene.placeAt, Scene.snapAt)
   local _, pr = Actors.player()

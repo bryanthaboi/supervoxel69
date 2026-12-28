@@ -49,7 +49,6 @@ local function settingStub()
 end
 local settingsProbe = SettingsFeature.new({
   QualityMode = { renderSetting = settingStub() },
-  Water = { setting = settingStub(), onAndroid = function() return false end },
   DayNight = { setting = settingStub() },
   MapAtmos = { setting = settingStub() },
   AntiAlias = { setting = settingStub() },
@@ -264,7 +263,6 @@ local fakeGame = { save = { options = optionsState },
 do
   local Voxel = exports.lib.require("VoxelState")
   local Voxel3D = exports.lib.require("Voxel3D")
-  local Water = exports.lib.require("Water")
   local AntiAlias = exports.lib.require("AntiAlias")
   local GridKey = exports.lib.require("GridKey")
   local Structures = exports.lib.require("Structures")
@@ -309,14 +307,6 @@ do
   local bogus = { id = "VIRIDIAN_FOREST" }
   MapAtmos.setting:setValue(false, fakeGame)
   T.eq(MapAtmos.fogFor(bogus), nil, "ATMOS OFF again: clear air")
-  T.check(Water.profileFor(nil) == nil, "no tileset resolves to no wave profile")
-  local gymWater = Water.profileFor("GYM")
-  T.check(gymWater ~= nil and #gymWater.trains == 3
-          and gymWater.swell ~= nil and gymWater.bend ~= nil,
-          "the GYM tileset has a calm wave profile")
-  T.check(Water.waveRate(gymWater.trains) > 0,
-          "a custom profile's rate derives from its own dominant train")
-  T.check(Water.waveRate() > 0, "the default trains still derive a rate")
   T.eq(#Voxel.ANGLES_DEG, 6, "VOXEL keeps OFF/HIGH/MEDIUM/LOW/POTATO/CUSTOM")
   T.eq(Voxel.ANGLE_LABELS[1], "OFF", "VOXEL OFF rung is retained")
   T.eq(Voxel.ANGLE_LABELS[2], "HIGH", "VOXEL HIGH rung is retained")
@@ -329,12 +319,10 @@ do
   T.eq(QualityMode.renderSetting.values[1], 100, "RENDER SCALE ladder starts at 100")
   QualityMode.applyMode(3, fakeGame)
   T.eq(QualityMode.renderFraction(), 0.5, "LOW preset renders at 50 percent")
-  T.eq(Water.setting:get(), "off", "LOW preset turns WATER off")
   T.check(QualityMode.matches(3), "an applied preset matches its mode")
   QualityMode.applyMode(1, fakeGame)
   T.eq(QualityMode.renderFraction(), 1.0, "HIGH preset restores 100 percent")
-  T.eq(Water.setting:get(), "full", "HIGH preset sets WATER to FULL")
-  Water.setting:setValue("off", fakeGame)
+  QualityMode.renderSetting:setValue(75, fakeGame)
   T.check(not QualityMode.matches(1), "a changed knob breaks the preset match")
   T.eq(QualityMode.CUSTOM_LEVEL, 5, "CUSTOM is the last VOXEL rung")
   T.check(Voxel3D._source():find(
@@ -367,27 +355,6 @@ do
        "Viridian canopy uses the day model under the sun")
   T.eq(DayNight.voxelPeriod(DayNight.T.night), "night",
        "the clock still reports night for Gen1's day-only canopy selection")
-  T.eq(Water.setting.values[1], "off", "WATER defaults off")
-  T.eq(#Water.setting.values, 4, "WATER ladder stays available")
-  Water.setting:setValue("half", fakeGame)
-  T.eq(Water.level(), 2, "HALF is the reflective reduced-budget rung")
-  T.eq(Water.enabled(), true, "HALF keeps the reflective pass on")
-  Water.setting:setValue("full", fakeGame)
-  T.eq(Water.level(), 3, "FULL is the full-budget reflective rung")
-  Water.setting:setValue("off", fakeGame)
-  T.eq(Water.level(), 0, "WATER back OFF")
-  do
-    local oldOverride = Water._androidOverride
-    Water._androidOverride = true
-    Water.setting:setValue("full", fakeGame)
-    T.eq(Water.level(), 0, "Android forces WATER off (flat water)")
-    T.eq(Water.enabled(), false, "Android never runs the reflective pass")
-    T.eq(Water.onAndroid(), true, "the row gate reads the same flag")
-    Water._androidOverride = false
-    T.eq(Water.level(), 3, "off-Android keeps the FULL rung")
-    Water._androidOverride = oldOverride
-    Water.setting:setValue("off", fakeGame)
-  end
   T.eq(AntiAlias.setting.values[1], 0, "AA defaults off")
   T.eq(#AntiAlias.setting.values, 3, "AA ladder stays available")
   do
@@ -622,7 +589,6 @@ do
   local feature = SettingsFeature.new({
     mod = fakeMod,
     QualityMode = exports.lib.require("QualityMode"),
-    Water = exports.lib.require("Water"),
     AntiAlias = exports.lib.require("AntiAlias"),
     source = exports.lib.source,
   })
@@ -943,7 +909,7 @@ do
   sh = Compat.newShader("void main() {}")
   T.check(sh and #seen == 1 and not sh.src:find("SV69_ATTRIBUTE_LOCATION", 1, true),
           "LOVE 11 compiles the source unchanged, once")
-  for _, rel in ipairs({ "lib/Voxel3D.lua", "lib/Water.lua" }) do
+  for _, rel in ipairs({ "lib/Voxel3D.lua" }) do
     local f = assert(io.open("mods/supervoxel69/" .. rel, "r"))
     local text = f:read("*a")
     f:close()
