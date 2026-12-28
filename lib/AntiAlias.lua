@@ -68,17 +68,17 @@ local SHADER = [[
   uniform float sharp;
   vec4 effect(vec4 color, Image tex, vec2 uv, vec2 sc) {
     LOVE_HIGHP_OR_MEDIUMP vec2 tc = VaryingTexCoord.st;
-    vec4 a = Texel(tex, tc + vec2(-tap.x, -tap.y));
-    vec4 b = Texel(tex, tc + vec2( tap.x, -tap.y));
-    vec4 c = Texel(tex, tc + vec2(-tap.x,  tap.y));
-    vec4 d = Texel(tex, tc + vec2( tap.x,  tap.y));
+    vec4 a = fullTexel(tex, tc + vec2(-tap.x, -tap.y));
+    vec4 b = fullTexel(tex, tc + vec2( tap.x, -tap.y));
+    vec4 c = fullTexel(tex, tc + vec2(-tap.x,  tap.y));
+    vec4 d = fullTexel(tex, tc + vec2( tap.x,  tap.y));
     float al = (a.a + b.a + c.a + d.a) * 0.25;
     if (al <= 0.001) return vec4(0.0);
     vec3 avg = a.rgb * a.a + b.rgb * b.a + c.rgb * c.a + d.rgb * d.a;
-    vec4 e = Texel(tex, tc + vec2(-wide.x, -wide.y));
-    vec4 f = Texel(tex, tc + vec2( wide.x, -wide.y));
-    vec4 g = Texel(tex, tc + vec2(-wide.x,  wide.y));
-    vec4 h = Texel(tex, tc + vec2( wide.x,  wide.y));
+    vec4 e = fullTexel(tex, tc + vec2(-wide.x, -wide.y));
+    vec4 f = fullTexel(tex, tc + vec2( wide.x, -wide.y));
+    vec4 g = fullTexel(tex, tc + vec2(-wide.x,  wide.y));
+    vec4 h = fullTexel(tex, tc + vec2( wide.x,  wide.y));
     vec3 blr = e.rgb * e.a + f.rgb * f.a + g.rgb * g.a + h.rgb * h.a;
     vec3 p = avg + sharp * (avg - blr);
     return vec4(p / (al * 4.0), al) * color;
@@ -91,7 +91,7 @@ local shader = nil
 
 local function getShader()
   if shader == nil then
-    local ok, sh = pcall(love.graphics.newShader, SHADER)
+    local ok, sh = pcall(love.graphics.newShader, V.require("Voxel3D").FULL_TEXEL .. SHADER)
     shader = (ok and sh) or false
   end
   return shader or nil

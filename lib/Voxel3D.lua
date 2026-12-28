@@ -48,6 +48,20 @@ local DASH = [[
   }
 ]]
 
+local FULL_TEXEL = [[
+#ifdef GL_ES
+#undef texture
+#if __VERSION__ >= 300
+#define fullTexel texture
+#else
+#define fullTexel texture2D
+#endif
+#else
+#define fullTexel Texel
+#endif
+]]
+Voxel3D.FULL_TEXEL = FULL_TEXEL
+
 local SHADER = [[
   varying float vShade;
   varying float vFog;
@@ -129,7 +143,7 @@ local SHADER = [[
   uniform vec4 cutDoorB;
   uniform vec3 cutDoorZ;
 #endif
-]] .. DASH .. [[
+]] .. FULL_TEXEL .. DASH .. [[
 
   float footprint(vec4 box) {
     vec2 d = max(box.xy - vWorld.xz, vWorld.xz - box.zw);
@@ -206,7 +220,7 @@ local SHADER = [[
     if (cutGhost > 0.5) {
       if (vCut <= 0.0) discard;
     } else if (vCut > 0.0) discard;
-    vec4 p = Texel(tex, VaryingTexCoord.st);
+    vec4 p = fullTexel(tex, VaryingTexCoord.st);
     if (p.a < 0.5) discard;
     if (indexedMode > 1.5 && p.r > 0.83) discard;
     p.rgb = resolveIndex(p.rgb);
@@ -219,7 +233,7 @@ local SHADER = [[
     rgb *= 1.0 - gridDark * voxelSeam(vGrid);
 #endif
 #ifndef VOXEL_LITE
-    float glass = Texel(glassMask, VaryingTexCoord.st).a * glassOn;
+    float glass = fullTexel(glassMask, VaryingTexCoord.st).a * glassOn;
     if (glass > 0.0) {
       float sweep = sin(VaryingTexCoord.x * glassSize.x * 0.8 - glassPhase);
       float glint = pow(max(sweep, 0.0), 20.0) * 0.55 * glassGlint;
@@ -231,7 +245,7 @@ local SHADER = [[
 #endif
     rgb = mix(rgb, fogColor, vFog);
     if (borderMix.z > 0.0)
-      rgb = mix(rgb, resolveIndex(Texel(borderTile, fract(vBorder * borderMix.xy)).rgb) * dayTint, borderMix.z);
+      rgb = mix(rgb, resolveIndex(fullTexel(borderTile, fract(vBorder * borderMix.xy)).rgb) * dayTint, borderMix.z);
     rgb = mix(rgb, edgeColor.rgb, vEdge * edgeColor.a);
     if (ghost > 2.5) {
       float a = 1.0;
@@ -240,7 +254,7 @@ local SHADER = [[
       return vec4(ghostColor, a) * color;
     }
     if (ghost > 1.5) {
-      float cover = Texel(cutMask, love_PixelCoord / love_ScreenSize.xy).a;
+      float cover = fullTexel(cutMask, love_PixelCoord / love_ScreenSize.xy).a;
       float visibility = cover > 0.0 ? max(0.0, 1.0 - (1.0 - cover) / cutDash.z) : 1.0;
       return vec4(ghostColor, visibility) * color;
     }

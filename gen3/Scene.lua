@@ -834,7 +834,7 @@ local function compositeFor(job)
   end
   local th = math.max(d.texH or h, h)
   if not c.canvas then
-    c.canvas = love.graphics.newCanvas(w, th)
+    c.canvas = love.graphics.newCanvas(w, th, { dpiscale = 1 })
     c.canvas:setFilter("nearest", "nearest")
   end
   local G = love.graphics

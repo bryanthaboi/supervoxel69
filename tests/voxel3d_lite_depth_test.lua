@@ -88,8 +88,8 @@ local Voxel3D = assert(loadfile(ROOT .. "/lib/Voxel3D.lua"))(V)
 
 local lite = Voxel3D._source(false, false, true)
 local full = Voxel3D._source(false, false, false)
-check(not activeLines(lite, "PIXEL"):find("Texel(glassMask", 1, true), "lite skips window lighting")
-check(activeLines(full, "PIXEL"):find("Texel(glassMask", 1, true), "full keeps window lighting")
+check(not activeLines(lite, "PIXEL"):find("fullTexel(glassMask", 1, true), "lite skips window lighting")
+check(activeLines(full, "PIXEL"):find("fullTexel(glassMask", 1, true), "full keeps window lighting")
 
 local function lastDepth()
   for i = #canvases, 1, -1 do
